@@ -25,6 +25,7 @@ final class DebugDialog {
         {"debug_fault_sleep_lock","Sleeping lock in the fault handler","Off: a spinning lock instead.","1"},
     };
     private static final String[][] EXPERIMENTAL={
+        {"display_scaler","Display enlarges the picture (cooler)","The game's frames keep the size of the chosen resolution and the display hardware enlarges them, instead of the GPU: less GPU work, heat and memory, most of all with Bloodframe. Turn off if the picture looks worse.","1"},
         {"unified_memory","Unified memory","The game's buffers (vertex and index data) are shared with the GPU in place instead of copied: less RAM; textures stay copies. Adreno only; other GPUs and drivers that fail the start-up checks keep copies (see the log). Turn off if you see crashes or glitches.","1"},
         {"debug_vram_copy_queue","Free old GPU memory (FIFO)","Keeps GPU copies of game memory under a cap: once it is reached, throws away the oldest copies not used for 20 s, so memory stops growing on long sessions. Turn off if you see missing geometry or stutter.","1"},
     };
@@ -35,6 +36,7 @@ final class DebugDialog {
     private static final String CAP_NOTE="Only with Free old GPU memory on. Lower = less RAM but more re-copying (stutter).";
     private static final String[][] DIAGNOSTICS={
         {"debug_frame_stats","Frame statistics in the log","Timing and counters per second.","0"},
+        {"gpu_breadcrumbs","GPU hang markers (costs FPS)","The GPU notes every draw it starts and finishes, so a report about a GPU hang names the draw. Only for such a report.","0"},
         {"debug_gpu_profile","GPU time per pass in the log (costs FPS)","Each pass is timed: the game runs slower.","0"},
     };
 

@@ -206,6 +206,12 @@ fi
 # The GPU's check of indirect dispatch counts (vk_indirect_guard.h) is off; BB_INDIRECT_GUARD=1 in
 # bionic-local.sh turns it on.
 export BB_INDIRECT_GUARD=${BB_INDIRECT_GUARD:-0}
+# GPU hang markers (vk_breadcrumbs.h): on a driver with VK_AMD_buffer_marker (Turnip) the GPU writes a number before and
+# after every draw, dispatch and pass, each once all the work before it is done: about 2000 a frame, only to name the
+# command a GPU hang stopped in. Off; gpu_breadcrumbs=1 (Debug options) turns them on for a report about a hang.
+if [ "$(setting gpu_breadcrumbs)" = 1 ]; then unset BB_BREADCRUMBS; crumbs=on
+else export BB_BREADCRUMBS=${BB_BREADCRUMBS:-0}; crumbs=off; fi
+echo "GPU hang markers: $crumbs"
 # The two-stage draw pipeline (bb:DrawRec) frees the GPU command thread: 31 -> 34 FPS on the Thor
 # with all cores. BB_DRAW_PIPE=0 in bionic-local.sh turns it off.
 export BB_DRAW_PIPE=${BB_DRAW_PIPE:-1}
@@ -276,6 +282,15 @@ else
     echo "Texture budget: $BB_GC_BUDGET_MB MB (set by the environment)"
 fi
 export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
+# Upload memory: libbbgpu keeps up to 512 MB of upload blocks for good once a load has needed them (448 MB held with 48
+# in use, standing still). On a phone with 12 GB of RAM or less, blocks above 128 MB (what it starts with) go back to
+# the system after 3000 submissions unused. BB_STAGING_KEEP_MB in bionic-local.sh overrides.
+if [ -z "${BB_STAGING_KEEP_MB:-}" ]; then
+    mem_total_mb=$(meminfo_mb MemTotal)
+    if [ "$mem_total_mb" -gt 0 ] && [ "$mem_total_mb" -le 12288 ]; then BB_STAGING_KEEP_MB=128; else BB_STAGING_KEEP_MB=512; fi
+fi
+export BB_STAGING_KEEP_MB
+echo "Upload memory: $BB_STAGING_KEEP_MB MB kept"
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows
 # the temperature, and BB_GPU_FLOOR=0 turns it off. Turnip has no such extension: BB_GPU_FLOOR set here
 # (100: max, 1-99: percent) becomes TU_KGSL_PWR_CONSTRAINT, which only a Turnip built with
@@ -367,7 +382,18 @@ fi
 # made it: a FIFO nobody reads would fill. libbbgpu connects to the app's socket to present.
 [ -p "$base/audio.fifo" ] && export BB_AUDIO_FIFO="$base/audio.fifo"
 export BB_PRESENT_SOCKET="$files/bbpresent.sock"
-export BB_SCREEN_W="${BB_SCREEN_W:-1280}" BB_SCREEN_H="${BB_SCREEN_H:-720}"
+# The frames handed to the app have the output's own size when the screen is larger (display_scaler, on by default):
+# the display hardware enlarges them (bbpresent.c gives it the window's rectangle) instead of the GPU, so the last
+# pass, the blits and frame generation work on the output's pixels only. With a 1560x720 output on a 3120x1440 screen
+# that is a quarter of the pixels: GPU time, memory and heat. display_scaler=0: the GPU enlarges them, as before.
+present_w=${BB_SCREEN_W:-1280}; present_h=${BB_SCREEN_H:-720}; scaler=off
+if [ "$(setting display_scaler)" != 0 ] && [ "$screen_w" != 0 ] &&
+   [ "$output_w" -ge 320 ] && [ "$output_h" -ge 180 ] &&
+   [ "$output_w" -lt "$screen_w" ] && [ "$output_h" -lt "$screen_h" ]; then
+    present_w=$output_w; present_h=$output_h; scaler=on
+fi
+export BB_SCREEN_W=$present_w BB_SCREEN_H=$present_h
+echo "Present: frames of ${present_w}x${present_h} on a ${screen_w}x${screen_h} surface, display scaler $scaler"
 # libbbgpu: SPIR-V of pipelines the driver rejects is written here (vk_shader_util.cpp).
 export BB_FAILED_SHADER_DIR="$base/logs/failed-shaders"
 # ---- Debug options (Debug options in the app menu; bbport.ini debug_* keys, a missing key is its default) ----
