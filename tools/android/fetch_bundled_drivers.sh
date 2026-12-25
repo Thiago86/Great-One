@@ -10,6 +10,7 @@
 # Mesa license text from it. Pinned: each file is checked against its sha256 on every run, a
 # cached copy that does not match is downloaded again, a download that does not match fails the build.
 # Output: .local-deps/android/drivers/{*.zip,GPL-3.0.txt}; BundledDrivers.java names the same zips.
+# usage: fetch_bundled_drivers.sh [name...]   only these files (all of them without a name)
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
 out=$PWD/.local-deps/android/drivers
@@ -28,6 +29,7 @@ files=(
 )
 for entry in "${files[@]}"; do
     read -r name sha url <<< "$entry"
+    if [[ $# != 0 && " $* " != *" $name "* ]]; then continue; fi
     file=$out/$name
     if [[ -f $file ]] && echo "$sha  $file" | sha256sum -c --quiet - 2>/dev/null; then
         echo "ok      $name"
