@@ -1836,9 +1836,25 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         return value;
     }
+    /** The frame limit libbbgpu holds now (bbport_pace.h), 0 before it says so. */
+    private volatile int pacedLimit;
+    /** "Pace: 24 FPS (...)" in the game's log: the limit stepped down (a hot phone cannot keep 30) or back up. */
+    private void paceLine(String line) {
+        int space=line.indexOf(' ',6);
+        int fps;
+        try { fps=Integer.parseInt(line.substring(6,space)); } catch (RuntimeException e) { return; }
+        if (fps<20 || fps>60) return;
+        boolean first=pacedLimit==0;
+        pacedLimit=fps;
+        pickRefreshRate();
+        if (first && fps<30) main.post(() -> { if (!destroyed) toast(java.util.Locale.getDefault().getLanguage().equals("pt")
+            ? "Celular quente: ritmo fixo de "+fps+" quadros at\u00e9 esfriar." : "The phone is hot: a steady "+fps+" FPS until it cools."); });
+    }
     /** Frame generation (Lossless Scaling, or FSR 3.1) presents 2-4 frames per game frame, spaced by FIFO evenly
      *  only when the display runs at FPS limit x frames: that mode when the display has it (24x2: 48 Hz, 30x2: 60 Hz, 30x4,
-     *  40x3, 60x2: 120 Hz), else the fastest one. Without frame generation, the system's choice. VSync (the vsync
+     *  40x3, 60x2: 120 Hz), else the fastest one. Without frame generation the slowest mode from 48 Hz up that shows every
+     *  frame equally long (30: 60 Hz, 24: 48 Hz), where the system would keep the panel at 120 Hz for nothing; none fits:
+     *  the system's choice. The limit is the one that holds now: 24 while a hot phone cannot keep 30 (paceLine). VSync (the vsync
      *  setting, which Lossless Scaling turns on by itself: a FIFO in the app's bbpresent) is what makes that
      *  spacing reliable: each presented frame then stays up for exactly one refresh, so a real frame and its
      *  generated ones alternate evenly; without it frames that land in the same refresh replace each other and
@@ -1849,17 +1865,21 @@ public final class MainActivity extends Activity {
         int frames=lsfg!=null && lsfg.matches("[234]") && frameGenReady() ? Integer.parseInt(lsfg)
             : "1".equals(setting("frame_generation")) ? 2 : 1;
         String limit=setting("fps_limit"); // as run-bionic.sh: 24, 40, 45, 60, 0 (none), else 30
-        final float target=frames*("24".equals(limit) || "40".equals(limit) || "45".equals(limit) || "60".equals(limit)
-            ? Integer.parseInt(limit) : "0".equals(limit) ? 1000 : 30);
+        int fps="24".equals(limit) || "40".equals(limit) || "45".equals(limit) || "60".equals(limit) ? Integer.parseInt(limit)
+            : "0".equals(limit) ? 1000 : pacedLimit>0 ? pacedLimit : 30;
+        final float target=frames*fps;
         main.post(() -> {
             if (destroyed) return;
             android.view.Display display=Build.VERSION.SDK_INT>=30 ? getDisplay() : getWindowManager().getDefaultDisplay();
             android.view.Display.Mode current=display.getMode();
-            int id=0, fastest=0; float best=0;
-            if (frames>1) for (android.view.Display.Mode mode:display.getSupportedModes()) {
+            int id=0, fastest=0; float best=0, slowest=1000;
+            for (android.view.Display.Mode mode:display.getSupportedModes()) {
                 if (mode.getPhysicalWidth()!=current.getPhysicalWidth() || mode.getPhysicalHeight()!=current.getPhysicalHeight()) continue;
-                if (Math.abs(mode.getRefreshRate()-target)<1) id=mode.getModeId();
-                if (mode.getRefreshRate()>best) { best=mode.getRefreshRate(); fastest=mode.getModeId(); }
+                float rate=mode.getRefreshRate(), shown=rate/target;
+                if (frames>1) {
+                    if (Math.abs(rate-target)<1) id=mode.getModeId();
+                    if (rate>best) { best=rate; fastest=mode.getModeId(); }
+                } else if (rate>47 && rate<slowest && Math.round(shown)>=1 && Math.abs(shown-Math.round(shown))<0.02f) { slowest=rate; id=mode.getModeId(); }
             }
             if (id==0) id=fastest;
             WindowManager.LayoutParams attrs=getWindow().getAttributes();
@@ -1903,6 +1923,7 @@ public final class MainActivity extends Activity {
         main.post(() -> { if (!destroyed) { nativeRequired.hide(); rebuild.dismissWhenReady(); if (offerUpdate) rebuild.offerUpdate(bundledCatalog,offerQuick); } });
         releasePause(false);
         playing=false; gameState(true);
+        pacedLimit=0;
         pickRefreshRate();
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
         try {
@@ -1965,6 +1986,7 @@ public final class MainActivity extends Activity {
                         out.println(OnlineSettings.scrub(line)); out.flush();
                         if (!driverTrouble && driverTrouble(line)) driverTrouble=true;
                         if (line.startsWith("STOP:")) stopLine=line; // the native code's own reason (a miss, a library for another game build)
+                        if (line.startsWith("Pace: ") && game==launched) paceLine(line);
                     }
                     int code=launched.waitFor();
                     if (game==launched) {

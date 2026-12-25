@@ -11,6 +11,7 @@
 #include "bbport_adpf.h"
 #include "bbport_clock_cap.h"
 #include "bbport_gpu_floor.h"
+#include "bbport_pace.h"
 #include "core/emulator_settings.h"
 
 #include <dlfcn.h>
@@ -146,7 +147,7 @@ bool HintsAvailable(const Api& a) {
 }
 
 i64 TargetNs() {
-    const unsigned limit = EmulatorSettings.GetFrameLimit();
+    const unsigned limit = BbPace::Limit();
     return 1000000000ll / (limit ? limit : 60);
 }
 

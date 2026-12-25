@@ -17,6 +17,7 @@
 #include "common/assert.h"
 #include "bbport_tex_home.h"
 #include "bbport_adpf.h"
+#include "bbport_pace.h"
 #include "bbport_clock_cap.h"
 #include "bbport_toggles.h"
 #include "bbport_guest_memory.h"
@@ -1217,6 +1218,7 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
 
 void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop) {
     // bbport: a frame is submitted: its CPU work duration goes to the performance hint session.
+    BbPace::FrameSubmitted();
     BbClockCap::FrameSubmitted();
     BbAdpf::FrameSubmitted();
     const u64 latency_id = index == -1 ? 0 : Vulkan::FrameLatency::Begin(); // BB_LSFG_LATENCY
@@ -1264,11 +1266,12 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         return env && env[0] == '1';
     }();
     const u32 frame_limit = EmulatorSettings.GetFrameLimit();
-    const auto frame_period = frame_limit ? std::chrono::nanoseconds(1000000000 / frame_limit)
-                                          : std::chrono::nanoseconds(0);
     auto next_flip = std::chrono::steady_clock::now();
     const auto next_slot = [&](std::chrono::steady_clock::time_point slot,
                                std::chrono::steady_clock::time_point at) {
+        // Great-One: the limit may step down while the phone is hot (bbport_pace.h).
+        const u32 limit = frame_limit ? BbPace::Limit() : 0;
+        const auto frame_period = std::chrono::nanoseconds(limit ? 1000000000 / limit : 0);
         return catch_up ? std::max(slot + frame_period, at - frame_period)
                         : std::max(slot, at) + frame_period;
     };
