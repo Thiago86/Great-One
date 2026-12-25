@@ -98,7 +98,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 - **Upscaling:** Snapdragon GSR 2 (padrão) ou FSR 3.1.
 - **Geração de quadros:** Bloodframe, de 2× a 4×.
 - **Qualquer formato de tela**, de 4:3 a 32:9, com saída de 360p até a resolução da sua tela.
-- **Velocidade real do jogo** até 20 FPS, sem câmera lenta.
+- **Velocidade real do jogo** mesmo quando o FPS cai até 20, sem câmera lenta.
 - **Controles:** na tela, controles físicos, troca de botões e vibração.
 - **Jogo online:** cooperação, PvP, notas e manchas de sangue pelo The Hunter's Dream ou pelo Seamless Hunt. Trapaças e pausa ficam desligadas no online.
 - **Hunter's Atlas:** mapa ao vivo em uma segunda tela ou como minimapa, com rotas.
