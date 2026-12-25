@@ -428,6 +428,8 @@ if [ "$(setting debug_gpu_profile)" = 1 ]; then export BB_GPU_PROFILE=1; dbg_pro
 else export BB_GPU_PROFILE=${BB_GPU_PROFILE:-sample}; fi # three samples of 3 s a session (vk_gpu_profiler.h)
 # The CPU's clock ceiling (gpu/shim/bbport_clock_cap.h): cpu_ceiling, on by default. Android 17 and newer.
 if [ "$(setting cpu_ceiling)" = 0 ]; then export BB_CPU_CAP=0; fi
+# A steady 24 FPS while a hot phone cannot keep 30 (gpu/shim/bbport_pace.h): heat_pace, on by default.
+if [ "$(setting heat_pace)" = 0 ]; then export BB_HEAT_PACE=0; fi
 echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, shader v2 $dbg_v2, frame stats $dbg_stats, GPU profile $dbg_profile"
 # ---- Online play ----
 # The app (OnlineSettings.java, Menu -> Online) passes BB_ONLINE=1 and the chosen pool's variables in this process's environment
