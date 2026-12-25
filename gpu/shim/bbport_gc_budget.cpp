@@ -129,7 +129,7 @@ void Watch() {
         }
         shortage.store(critical ? 2 : tight ? 1 : 0, std::memory_order_relaxed);
         const auto now = clock::now();
-        if (current != logged && now - last_log >= std::chrono::seconds(5)) {
+        if (current >> 20 != logged >> 20 && now - last_log >= std::chrono::seconds(5)) {
             std::printf("Texture cache: memory budget %llu -> %llu MB (MemAvailable %llu MB, swap "
                         "%.0f%% of %llu MB used%s)\n",
                         (unsigned long long)(logged >> 20), (unsigned long long)(current >> 20),

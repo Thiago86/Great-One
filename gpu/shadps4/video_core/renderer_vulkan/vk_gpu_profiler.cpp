@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -11,10 +12,41 @@ namespace Vulkan {
 
 void GpuProfiler::Init(const Instance& instance, Scheduler& scheduler) {
     const char* env = std::getenv("BB_GPU_PROFILE");
-    if (!env || env[0] != '1' || instance_ptr) {
+    const bool sample = env && !std::strcmp(env, "sample");
+    if (!env || (env[0] != '1' && !sample) || instance_ptr) {
         return;
     }
     instance_ptr = new GpuProfiler(instance, scheduler);
+    instance_ptr->sampling = sample;
+    if (!sample) {
+        active_ptr.store(instance_ptr, std::memory_order_relaxed);
+    }
+}
+
+void GpuProfiler::NoteFrame() {
+    GpuProfiler* const p = instance_ptr;
+    if (!p || !p->sampling || p->samples_done >= 3 || Get()) {
+        return;
+    }
+    static constexpr std::array<int, 3> At = {120, 420, 720}; // seconds of play
+    const auto now = std::chrono::steady_clock::now();
+    if (p->started == std::chrono::steady_clock::time_point{}) {
+        p->started = now;
+    }
+    if (now - p->started < std::chrono::seconds(At[p->samples_done])) {
+        return;
+    }
+    // Minutes after the last sample: the GPU is done with every query of it.
+    p->device.resetQueryPool(*p->pool, 0, NumSlices * SliceQueries);
+    p->used.fill(0);
+    p->pending.fill(false);
+    for (auto& k : p->keys) {
+        k.clear();
+    }
+    p->totals.clear();
+    p->frames = 0;
+    p->window = now;
+    active_ptr.store(p, std::memory_order_relaxed);
 }
 
 GpuProfiler::GpuProfiler(const Instance& instance, Scheduler& scheduler_)
@@ -29,7 +61,7 @@ GpuProfiler::GpuProfiler(const Instance& instance, Scheduler& scheduler_)
     for (auto& k : keys) {
         k.reserve(SliceQueries);
     }
-    std::printf("GPU profile: on (timestamp period %.2f ns)\n", period_ns);
+    std::printf("GPU profile: ready (timestamp period %.2f ns)\n", period_ns);
 }
 
 void GpuProfiler::WriteTimestamp(u64 key) {
@@ -92,7 +124,7 @@ void GpuProfiler::Collect(u32 which) {
 
 void GpuProfiler::Print() {
     const auto now = std::chrono::steady_clock::now();
-    if (now - window < std::chrono::seconds(5) || frames == 0) {
+    if (now - window < std::chrono::seconds(sampling ? 3 : 5) || frames == 0) {
         return;
     }
     window = now;
@@ -111,6 +143,11 @@ void GpuProfiler::Print() {
     }
     totals.clear();
     frames = 0;
+    if (sampling) {
+        ++samples_done;
+        active_ptr.store(nullptr, std::memory_order_relaxed);
+        std::fflush(stdout);
+    }
 }
 
 } // namespace Vulkan
