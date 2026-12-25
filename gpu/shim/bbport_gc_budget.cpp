@@ -3,16 +3,23 @@
 //
 // Rules (every 2 s, from /proc/meminfo; the memory pressure stall file /proc/pressure/memory too
 // where an app may read it):
-//   short:    MemAvailable < 1 GiB, or zram/swap more than 50 % used (or memory stalls: PSI "full"
-//             avg10 >= 5): the budget steps down 256 MB, 512 MB when critical (MemAvailable <
-//             512 MB, swap over 80 %, PSI full avg10 >= 15).
-//   floor:    never below 1024 MB, and never below what the cache holds now / 0.8 (BbStats
-//             gc_used_bytes): the budget never drops under the usage so far that recently used
-//             textures would be evicted; only what is idle goes (the collector's idle time falls to
-//             5 s while short), and the budget follows the usage down as that is freed.
-//   relaxed:  MemAvailable > 2 GiB and swap under 40 % used, for 10 s in a row: +128 MB a step,
-//             up to the start value, never above it.
-//   between:  held.
+//   short:    MemAvailable < 1 GiB (or memory stalls: PSI "full" avg10 >= 5): the budget steps
+//             down 256 MB, 512 MB when critical (MemAvailable < 512 MB, PSI full avg10 >= 15).
+//             The use of zram/swap says nothing: Android keeps it full while gigabytes are free.
+//   floor:    never below 1024 MB, and never below 1.35 times what the cache holds now (BbStats
+//             gc_used_bytes; 1.25 when critical). The collector's marks are 70 % (idle textures
+//             go) and 85 % (whatever was unused for 5 s goes) of the budget: at 1.35 times the
+//             usage the first is just reached and the second is 15 % away. At 1.25 it was 6 % away,
+//             the next area crossed it, and with the budget held there textures were evicted and
+//             uploaded again all the time: 7,899 in 5 minutes on a Galaxy S25 Ultra, 0 the session
+//             before.
+//   growth:   the floor holds at any time but when critical: when the cache needs more (a new
+//             area), the budget goes up with it, to the start value at most. While short the
+//             collector's idle time is 12 s instead of 20 (5 when critical): that is what gives
+//             memory back then. A view turned away from comes back within that, an area left does not.
+//   relaxed:  MemAvailable >= 1.5 GiB and no stalls, for 10 s in a row: +128 MB a step, up to
+//             the start value, never above it.
+//   between:  held, but for the growth above.
 // Changes are logged at most once every 5 s.
 #include "bbport_gc_budget.h"
 #include "bbport_toggles.h"
@@ -37,7 +44,7 @@ constexpr u64 MiB = 1ull << 20;
 constexpr u64 FloorMiB = 1024;
 
 std::atomic<u64> budget{0};      ///< bytes; 0: not set
-std::atomic<bool> is_short{false};
+std::atomic<int> shortage{0};    ///< 0: none, 1: short of memory, 2: critical
 u64 start_bytes = 0;
 
 struct Memory {
@@ -94,19 +101,18 @@ void Watch() {
             m.swap_total ? double(m.swap_total - std::min(m.swap_free, m.swap_total)) /
                                double(m.swap_total) * 100.0
                          : 0.0;
-        const bool critical = m.available < 512 * MiB || swap_used > 80.0 || m.psi_full >= 15.0;
-        const bool tight = critical || m.available < 1024 * MiB || swap_used > 50.0 ||
-                           m.psi_full >= 5.0;
-        const bool relaxed = m.available > 2048 * MiB && swap_used < 40.0 &&
-                             (m.psi_full < 0.0 || m.psi_full < 1.0);
+        const bool critical = m.available < 512 * MiB || m.psi_full >= 15.0;
+        const bool tight = critical || m.available < 1024 * MiB || m.psi_full >= 5.0;
+        const bool relaxed =
+            m.available >= 1536 * MiB && (m.psi_full < 0.0 || m.psi_full < 1.0);
+        const u64 used = BbStats::gc_used_bytes.load(std::memory_order_relaxed);
+        const u64 floor_bytes =
+            std::min(start_bytes, std::max(FloorMiB * MiB, used / 100 * (critical ? 125 : 135)));
         u64 next = current;
         if (tight) {
             relaxed_steps = 0;
-            const u64 used = BbStats::gc_used_bytes.load(std::memory_order_relaxed);
-            // Not below the floor, nor below the usage / 0.8 (nor above where it is).
-            const u64 floor_bytes = std::min(current, std::max(FloorMiB * MiB, used / 4 * 5));
             const u64 step = (critical ? 512 : 256) * MiB;
-            next = current > floor_bytes + step ? current - step : floor_bytes;
+            next = current > floor_bytes + step ? current - step : std::min(current, floor_bytes);
         } else if (relaxed) {
             if (++relaxed_steps >= 5 && current < start_bytes) {
                 next = std::min(start_bytes, current + 128 * MiB);
@@ -114,11 +120,14 @@ void Watch() {
         } else {
             relaxed_steps = 0;
         }
+        if (!critical) {
+            next = std::max(next, floor_bytes);
+        }
         if (next != current) {
             current = next;
             budget.store(current, std::memory_order_relaxed);
         }
-        is_short.store(tight || current < start_bytes, std::memory_order_relaxed);
+        shortage.store(critical ? 2 : tight ? 1 : 0, std::memory_order_relaxed);
         const auto now = clock::now();
         if (current != logged && now - last_log >= std::chrono::seconds(5)) {
             std::printf("Texture cache: memory budget %llu -> %llu MB (MemAvailable %llu MB, swap "
@@ -153,7 +162,8 @@ u64 Bytes() {
     return started ? budget.load(std::memory_order_relaxed) : 0;
 }
 
-bool Short() {
-    return is_short.load(std::memory_order_relaxed);
+u64 IdleSeconds(u64 normal) {
+    const int level = shortage.load(std::memory_order_relaxed);
+    return level == 0 ? normal : std::min<u64>(normal, level == 1 ? 12 : 5);
 }
 } // namespace BbGcBudget
