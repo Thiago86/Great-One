@@ -223,6 +223,12 @@ final class OnlineDialog {
         dialog=new AlertDialog.Builder(activity).setTitle("Online").setView(scroll).setPositiveButton("Close",null).create();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.setOnDismissListener(d -> dismissed());
+        // Saved as typed: Android may close the app while the player is in the browser.
+        for (EditText e:new EditText[]{npid,password}) e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int a,int b,int c) {}
+            @Override public void onTextChanged(CharSequence s,int a,int b,int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) { commit(); refreshUi(); }
+        });
         refreshUi();
         dialog.show();
     }
@@ -338,8 +344,10 @@ final class OnlineDialog {
 
     private void signedIn(String[] result,String error) {
         signing=false;
+        android.util.Log.i("Bloodborne","The Hunter's Dream sign-in: "+(result!=null ? "signed in" : String.valueOf(error)));
+        if (result!=null) settings.saveThdAccount(result[0],result[1]);
         if (!live()) return;
-        if (result!=null) { settings.saveThdAccount(result[0],result[1]); changed(); }
+        if (result!=null) changed();
         else {
             refreshUi();
             if (error!=null && !error.equals("cancelled")) thdStatus.setText("The Hunter's Dream sign-in: "+error);

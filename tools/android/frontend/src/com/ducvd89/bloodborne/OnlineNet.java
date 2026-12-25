@@ -260,12 +260,21 @@ final class OnlineNet {
         long deadline=System.nanoTime()+expires*1000000000L;
         String page=str(start,"VerificationUri");
         listener.code(page.isEmpty() ? auth+"/link" : page,userCode);
+        String lastProblem=null; // the player is in the browser meanwhile: a poll that fails there is tried again
         while (System.nanoTime()<deadline) {
             for (long i=0;i<interval*4;++i) { // a cancel is noticed within a quarter of a second
                 if (cancel.cancelled()) throw new NetException("cancelled");
                 try { Thread.sleep(250); } catch (InterruptedException e) { throw new NetException("cancelled"); }
             }
-            Map<String,Object> poll=thdCall(auth+"/auth/device/poll","{\"DeviceCode\":"+jsonString(deviceCode)+"}");
+            Map<String,Object> poll;
+            try { poll=thdCall(auth+"/auth/device/poll","{\"DeviceCode\":"+jsonString(deviceCode)+"}"); }
+            catch (NetException e) {
+                if (!e.getMessage().startsWith(auth)) throw e; // the server's own refusal
+                lastProblem=e.getMessage();
+                android.util.Log.w("Bloodborne","sign-in poll, retrying: "+lastProblem);
+                continue;
+            }
+            lastProblem=null;
             String status=str(poll,"Status");
             if (status.equals("approved")) {
                 String id=str(poll,"OnlineId"), token=str(poll,"Token");
@@ -276,6 +285,6 @@ final class OnlineNet {
             else if (status.equals("denied")) throw new NetException("the sign-in was denied");
             else if (status.equals("expired")) break;
         }
-        throw new NetException("the code expired; try again");
+        throw new NetException(lastProblem!=null ? lastProblem : "the code expired; try again");
     }
 }
