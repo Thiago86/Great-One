@@ -233,6 +233,11 @@ public:
     /// memory and no occlusion counting. It is not recorded.
     [[nodiscard]] static bool DrawHasNoEffect(const GraphicsPipeline* pipeline,
                                               const RenderState& state);
+    /// No stage of the pipeline writes a buffer or an image.
+    [[nodiscard]] static bool StagesWriteNothing(const GraphicsPipeline* pipeline);
+    /// Great-One: DrawHasNoEffect from the registers alone, before a draw binds anything or its render pass begins:
+    /// true when there is nothing more to do for it. BB_SKIP_EMPTY_DRAWS=0: never.
+    bool SkipDrawWithoutTarget(const GraphicsPipeline* pipeline);
     /// ZPASS_DONE events translated so far.
     u64 OcclusionEvents() const;
     /// bbport BB_GUEST_IN_PLACE (in stream order): the GPU clock (PS4: 100 MHz) written as 64 bits
