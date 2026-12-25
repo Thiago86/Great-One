@@ -141,6 +141,9 @@ void GpuProfiler::Print() {
         std::printf("  %6.3f ms/frame %5.1f/frame  %s\n", total.ms / frames,
                     double(total.segments) / frames, described[key].c_str());
     }
+    if (sampling) {
+        Scheduler::PrintPassSample(frames);
+    }
     totals.clear();
     frames = 0;
     if (sampling) {

@@ -733,6 +733,9 @@ public:
     /// BB_PASS_BREAK_TRACE=1 (diagnostics): who ended a render pass that began again with the same
     /// state (a break: its attachments stored and loaded again), every 5 s.
     static void TracePassBreak(void* caller);
+    /// Great-One: the render passes counted during a GPU sample (vk_gpu_profiler.h), and what ended those that began
+    /// again: addresses in libbbgpu.so.
+    static void PrintPassSample(u64 frames);
 
     /// Sets a function to be called on every scheduler submission.
     void SetSubmitCallback(SubmitFunc&& on_submit) {
