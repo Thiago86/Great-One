@@ -33,6 +33,9 @@ final class PowerLog {
     private static final String CPU="/sys/devices/system/cpu", KGSL="/sys/class/kgsl/kgsl-3d0/";
     private static final String[] GPU_FILES={KGSL+"gpuclk",KGSL+"clock_mhz",KGSL+"devfreq/cur_freq","/sys/kernel/gpu/gpu_clock",
         KGSL+"max_gpuclk",KGSL+"max_clock_mhz",KGSL+"thermal_pwrlevel",KGSL+"num_pwrlevels",KGSL+"temp",KGSL+"gpu_busy_percentage"};
+    /** The GPU's clocks, and what the phone's heat control holds it to: these change while the phone gets hot. */
+    private static final String[] GPU_TABLES={KGSL+"freq_table_mhz",KGSL+"gpu_available_frequencies",KGSL+"devfreq/available_frequencies"};
+    private static final String[] GPU_CAPS={KGSL+"thermal_pwrlevel",KGSL+"max_clock_mhz",KGSL+"max_pwrlevel",KGSL+"devfreq/max_freq",KGSL+"temp"};
 
     private final Activity activity;
     private final int pid;
@@ -205,6 +208,10 @@ final class PowerLog {
             if (gpuClockFile==null && name.matches(".*(gpuclk|clock_mhz|cur_freq|gpu_clock)")) gpuClockFile=new File(name);
         }
         sink.line("Power log: GPU files an app can read here: "+(open.length()==0 ? "none" : open));
+        for (String name:GPU_TABLES) {
+            String table=read(new File(name),buffer);
+            if (table!=null) { sink.line("Power log: "+name.substring(name.lastIndexOf('/')+1)+": "+table.trim()); break; }
+        }
 
         Cpu cpu=new Cpu();
         double watts=0, amps=0, volts=0, seconds=0, gpu=0, gpuClock=0;
@@ -267,6 +274,13 @@ final class PowerLog {
                 s.append("; GPU");
                 if (gpus>0) s.append(String.format(Locale.ROOT," %.0f%% busy",gpu/gpus));
                 if (gpuClocks>0) s.append(String.format(Locale.ROOT," at %.0f MHz",gpuClock/gpuClocks));
+                String sep=" (";
+                for (String name:GPU_CAPS) {
+                    long value=number(new File(name),buffer);
+                    if (value<0) continue;
+                    s.append(sep).append(name.substring(name.lastIndexOf('/')+1)).append(' ').append(value); sep=", ";
+                }
+                if (sep.equals(", ")) s.append(")");
             }
             long ownNow=android.os.Process.getElapsedCpuTime(), free=megabytes(read(new File("/proc/meminfo"),buffer),"MemAvailable");
             s.append(String.format(Locale.ROOT,"; the app itself %.0f%%",(ownNow-own)/10.0/seconds));

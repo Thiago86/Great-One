@@ -11,7 +11,10 @@ bool Holding() {
 } // namespace BbClockCap
 #else
 
+#include "bbport_adpf.h"
 #include "bbport_clock_cap_rule.h"
+#include "bbport_hint_trial.h"
+#include "bbport_pace.h"
 #include "core/emulator_settings.h"
 
 #include <dirent.h>
@@ -63,13 +66,21 @@ struct SchedAttr {
     u32 util_min, util_max;
 };
 static_assert(sizeof(SchedAttr) == 56);
-constexpr u64 KeepPolicy = 0x08, KeepParams = 0x10, UtilClampMax = 0x40;
+constexpr u64 ResetOnFork = 0x01, KeepPolicy = 0x08, KeepParams = 0x10, UtilClampMax = 0x40;
 constexpr u32 NoClamp = ~0u; ///< back to the system's own
+
+/// How this phone takes the request (Probe): with the flags that leave policy and nice value alone, or with the
+/// thread's own written out; and what takes a clamp off again.
+bool plain_request = false;
+u32 released = NoClamp;
 
 long SetClamp(int tid, u32 clamp) {
     SchedAttr attr{};
+    if (plain_request && syscall(__NR_sched_getattr, tid, &attr, u32(sizeof(attr)), 0u) != 0) {
+        return -1;
+    }
     attr.size = sizeof(attr);
-    attr.flags = KeepPolicy | KeepParams | UtilClampMax;
+    attr.flags = plain_request ? (attr.flags & ResetOnFork) | UtilClampMax : KeepPolicy | KeepParams | UtilClampMax;
     attr.util_max = clamp;
     return syscall(__NR_sched_setattr, tid, &attr, 0u);
 }
@@ -93,23 +104,50 @@ void OnRefused(int, siginfo_t* info, void* context) {
     }
     _exit(159);
 }
-/// Whether this Android lets the game clamp its own threads (17 does). errno says why not.
-bool Allowed() {
+enum class Right { None, LowerOnly, Full };
+/// Whether this Android lets the game clamp its own threads and take the clamp off again. Tried on a thread of its
+/// own that ends with it, step by step, as phones refuse at different ones; `steps` is what the log says.
+Right Probe(std::string& steps) {
     struct sigaction guard{}, before{};
     guard.sa_sigaction = OnRefused;
     guard.sa_flags = SA_SIGINFO;
-    sigset_t sys, mask;
-    sigemptyset(&sys);
-    sigaddset(&sys, SIGSYS);
-    pthread_sigmask(SIG_UNBLOCK, &sys, &mask);
     sigaction(SIGSYS, &guard, &before);
-    const int self = int(gettid());
-    const bool ok = SetClamp(self, 1024) == 0 && GetClamp(self) == 1024 && SetClamp(self, NoClamp) == 0;
-    const int error = errno;
+    Right right = Right::None;
+    std::thread([&] {
+        sigset_t sys;
+        sigemptyset(&sys);
+        sigaddset(&sys, SIGSYS);
+        pthread_sigmask(SIG_UNBLOCK, &sys, nullptr);
+        const int self = int(gettid());
+        /// Asks for `clamp`; true when the thread has `expected` afterwards.
+        const auto step = [&](const char* what, u32 clamp, long expected) {
+            errno = 0;
+            const long result = SetClamp(self, clamp);
+            const int error = errno;
+            const long now = GetClamp(self);
+            steps += (steps.empty() ? "" : ", ") + std::string{what} +
+                     (result == 0 ? " ok" : std::string{": "} + std::strerror(error)) + " (" + std::to_string(now) + ")";
+            return result == 0 && now == expected;
+        };
+        bool lowered = step("down to 512", 512, 512);
+        if (!lowered) {
+            plain_request = true;
+            lowered = step("with the policy written out", 512, 512);
+        }
+        if (!lowered) {
+            return;
+        }
+        right = Right::LowerOnly;
+        // Off as the system had it, else as high as it goes.
+        if (step("off", NoClamp, 1024)) {
+            right = Right::Full;
+        } else if (step("up to 1024", 1024, 1024)) {
+            right = Right::Full;
+            released = 1024;
+        }
+    }).join();
     sigaction(SIGSYS, &before, nullptr);
-    pthread_sigmask(SIG_SETMASK, &mask, nullptr);
-    errno = error;
-    return ok;
+    return right;
 }
 
 // ---- The CPU ----
@@ -218,7 +256,7 @@ int Apply(u32 clamp) {
             close(fd);
         }
         // Threads inherit the clamp of the one that made them.
-        const u32 wanted = clamp != NoClamp && Exempt(name) ? 1024u : clamp;
+        const u32 wanted = clamp == NoClamp ? released : Exempt(name) ? 1024u : clamp;
         const long has = GetClamp(tid);
         if (has != (wanted == NoClamp ? 1024 : long(wanted)) && SetClamp(tid, wanted) == 0) {
             ++changed;
@@ -226,6 +264,56 @@ int Apply(u32 clamp) {
     }
     closedir(dir);
     return changed;
+}
+
+// ---- Without a ceiling ----
+/// Where Android refuses the clamp, the performance hint session is the one word an app has on its threads' clocks:
+/// tries what the clocks do with it as it is, asked to prefer efficiency and without it, a few seconds each in turns
+/// while the game keeps its frame limit, and stays with the one that needs the lowest clocks (bbport_hint_trial.h).
+void TryHints(std::vector<Cluster>& clusters) {
+    if (const char* env = std::getenv("BB_HINT_TRIAL"); env && env[0] == '0') {
+        return;
+    }
+    if (!BbAdpf::HasSession()) {
+        return; // Android has none, or BB_ADPF=0
+    }
+    HintTrial trial{BbAdpf::CanPreferEfficiency()};
+    u64 count = frames.load(), at = last_frame_ns.load();
+    int refused = 0;
+    for (Cluster& c : clusters) {
+        NoteClocks(c, 0);
+    }
+    while (!trial.Done()) {
+        BbAdpf::SetMode(BbAdpf::Mode(trial.Now()));
+        for (Cluster& c : clusters) {
+            c.khz_time = c.time = c.above = 0;
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        const u64 now_count = frames.load(), now_at = last_frame_ns.load();
+        const double fps = now_at > at ? double(now_count - count) * 1e9 / double(now_at - at) : 0;
+        count = now_count, at = now_at;
+        for (Cluster& c : clusters) {
+            NoteClocks(c, 0);
+        }
+        const Cluster& base = clusters.front();
+        if (trial.Now() == int(BbAdpf::Mode::Efficient)) {
+            refused = BbAdpf::EfficiencyResult();
+        }
+        trial.Look(fps, double(BbPace::Limit()), base.time > 0 ? base.khz_time / base.time / 1e6 : 0);
+    }
+    BbAdpf::SetMode(BbAdpf::Mode(trial.Best()));
+    static const char* const names[] = {"as it is", "efficient", "none"};
+    std::printf("CPU hints:");
+    for (int i = 0; i < HintTrial::Ways; ++i) {
+        if (trial.Looks(i)) {
+            std::printf("%s %s %.2f GHz at %.1f FPS", i ? ";" : "", names[i], trial.Clock(i), trial.Fps(i));
+        }
+    }
+    if (refused) {
+        std::printf(" (efficient: %s)", std::strerror(refused));
+    }
+    std::printf(". From now on: %s\n", names[trial.Best()]);
+    std::fflush(stdout);
 }
 
 // ---- The watcher ----
@@ -237,8 +325,13 @@ void Watch(double limit, long fixed_mhz) {
                     clusters.empty() ? "the CPU's clocks cannot be read" : "this CPU has slow cores of its own for light work");
         return;
     }
-    if (!Allowed()) {
-        std::printf("CPU ceiling: off (this Android does not let a game limit its clocks: %s)\n", std::strerror(errno));
+    std::string steps;
+    const Right right = Probe(steps);
+    if (right == Right::None) {
+        std::printf("CPU ceiling: off (this Android does not let a game limit its clocks: %s)\n", steps.c_str());
+        std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::seconds(20)); // the session's threads have joined by then
+        TryHints(clusters);
         return;
     }
     const Cluster& base = clusters.front();
@@ -259,8 +352,21 @@ void Watch(double limit, long fixed_mhz) {
         [[maybe_unused]] const int n = std::fscanf(f, "%31s", governor);
         std::fclose(f);
     }
-    std::printf("CPU ceiling: on for the %.0f FPS limit (%s; governor %s); BB_CPU_CAP=0: off\n", limit, text.c_str(), governor);
+    std::printf("CPU ceiling: on for the %.0f FPS limit (%s; governor %s; %s); BB_CPU_CAP=0: off\n", limit, text.c_str(),
+                governor, steps.c_str());
     std::fflush(stdout);
+    if (right == Right::LowerOnly) {
+        // A clamp stays until the thread ends here: one that never costs a frame, off the highest clocks only. The
+        // game's loaders and the threads they make keep theirs.
+        constexpr int Mild = 2600;
+        std::this_thread::sleep_for(std::chrono::seconds(20));
+        std::printf("CPU ceiling: %.1f GHz for the rest of this session (this Android does not take a clamp off again)\n", Mild / 1000.0);
+        std::fflush(stdout);
+        while (true) {
+            Apply(clamp_of(fixed_mhz ? int(fixed_mhz) : Mild));
+            std::this_thread::sleep_for(std::chrono::seconds(20));
+        }
+    }
 
     Rule rule{limit};
     int ceiling = 0, looks = 0, lost = 0;

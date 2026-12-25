@@ -49,6 +49,7 @@ struct Api {
     void (*close_session)(HintSession*) = nullptr;
     int (*set_threads)(HintSession*, const std::int32_t*, std::size_t) = nullptr;           // API 34
     int (*set_prefer_power_efficiency)(HintSession*, bool) = nullptr;                       // API 35
+    bool (*is_feature_supported)(int) = nullptr;                                            // API 36
     ThermalManager* (*thermal_acquire)() = nullptr;                                         // API 30
     int (*thermal_status)(ThermalManager*) = nullptr;                                       // API 30
     float (*thermal_headroom)(ThermalManager*, int) = nullptr;                              // API 31
@@ -87,6 +88,9 @@ struct State {
     u64 last_frame_ns = 0;
     int attempts = 0;
     u64 next_attempt_ns = 0;
+    std::atomic<Mode> mode{Mode::Normal}; ///< what the session asks for (SetMode)
+    bool efficient = false;               ///< the session was told so
+    int efficient_result = 0;             ///< Android's answer to that (0: taken)
     bool measure_logged = false;
     std::once_flag once;
 };
@@ -128,6 +132,8 @@ void LoadApi() {
     a.set_threads = reinterpret_cast<decltype(a.set_threads)>(sym("APerformanceHint_setThreads"));
     a.set_prefer_power_efficiency = reinterpret_cast<decltype(a.set_prefer_power_efficiency)>(
         sym("APerformanceHint_setPreferPowerEfficiency"));
+    a.is_feature_supported = reinterpret_cast<decltype(a.is_feature_supported)>(
+        sym("APerformanceHint_isFeatureSupported"));
     a.thermal_acquire =
         reinterpret_cast<decltype(a.thermal_acquire)>(sym("AThermal_acquireManager"));
     a.thermal_status =
@@ -149,6 +155,15 @@ bool HintsAvailable(const Api& a) {
 i64 TargetNs() {
     const unsigned limit = BbPace::Limit();
     return 1000000000ll / (limit ? limit : 60);
+}
+
+/// Tells the (new) session whether to prefer power efficiency (State::lock held).
+void TellEfficiency() {
+    State& s = S();
+    if (s.session && s.api.set_prefer_power_efficiency) {
+        s.efficient = s.mode.load(std::memory_order_relaxed) == Mode::Efficient;
+        s.efficient_result = s.api.set_prefer_power_efficiency(s.session, s.efficient);
+    }
 }
 
 void OpenProbe(Probe& p, int tid) {
@@ -227,12 +242,22 @@ void EnsureSession() {
         }
         s.session_threads = s.tids.size();
         s.attempts = 0;
-        if (s.api.set_prefer_power_efficiency) {
-            s.api.set_prefer_power_efficiency(s.session, false);
-        }
+        TellEfficiency();
         if (static int told = 0; told++ < 3) {
             std::printf("ADPF: session with %zu threads, target %.1f ms\n", s.session_threads,
                         double(s.target_ns) / 1e6);
+            if (told == 1 && s.api.is_feature_supported) {
+                // android/performance_hint.h, APerformanceHintFeature, in its order.
+                static const char* const names[] = {"sessions", "power efficiency", "surface binding",
+                                                    "graphics pipeline", "auto CPU", "auto GPU"};
+                std::printf("ADPF: this phone supports");
+                for (int i = 0, n = 0; i < 6; ++i) {
+                    if (s.api.is_feature_supported(i)) {
+                        std::printf("%s %s", n++ ? "," : "", names[i]);
+                    }
+                }
+                std::printf("\n");
+            }
         }
         return;
     }
@@ -256,9 +281,7 @@ void EnsureSession() {
         }
         s.api.close_session(s.session);
         s.session = fresh;
-        if (s.api.set_prefer_power_efficiency) {
-            s.api.set_prefer_power_efficiency(s.session, false);
-        }
+        TellEfficiency();
     }
     s.session_threads = s.tids.size();
     std::printf("ADPF: session with %zu threads, target %.1f ms\n", s.session_threads,
@@ -386,6 +409,28 @@ void NoteThreadName(const char* name) {
     }
 }
 
+void SetMode(Mode mode) {
+    S().mode.store(mode, std::memory_order_relaxed);
+}
+
+bool HasSession() {
+    State& s = S();
+    std::scoped_lock lk{s.lock};
+    return s.session != nullptr;
+}
+
+bool CanPreferEfficiency() {
+    State& s = S();
+    std::scoped_lock lk{s.lock};
+    return s.enabled && s.api.set_prefer_power_efficiency != nullptr;
+}
+
+int EfficiencyResult() {
+    State& s = S();
+    std::scoped_lock lk{s.lock};
+    return s.efficient_result;
+}
+
 void FrameSubmitted() {
     State& s = S();
     if (!s.dlopen_done.load(std::memory_order_acquire) || !s.enabled || s.failed) {
@@ -393,8 +438,9 @@ void FrameSubmitted() {
     }
     std::scoped_lock lk{s.lock};
     // Great-One: under the CPU's clock ceiling the frames come in time as it is; the session would raise the clocks
-    // of its threads again. It is made anew when the ceiling is lifted.
-    if (BbClockCap::Holding()) {
+    // of its threads again. It is made anew when the ceiling is lifted. (Mode::None: the trial without a session.)
+    const Mode mode = s.mode.load(std::memory_order_relaxed);
+    if (BbClockCap::Holding() || mode == Mode::None) {
         if (s.session) {
             s.api.close_session(s.session);
             s.session = nullptr;
@@ -408,6 +454,9 @@ void FrameSubmitted() {
         if (!s.session) {
             return;
         }
+    }
+    if (s.efficient != (mode == Mode::Efficient)) {
+        TellEfficiency();
     }
     // The thread times at this frame, whether or not it is reported (the next frame's baseline).
     u64 work = 0;
