@@ -20,8 +20,8 @@ import java.util.Map;
 
 /** What the phone spends on the game: a line every 30 s in the game's log with the battery's power and temperature, the
  *  thermal status, the frames shown, the game's CPU use (by thread, and the share on the fastest cores) and the app's own,
- *  the CPU clocks, where the phone lets an app read it the GPU's load, the free memory and the display's refresh rate. With
- *  it a change can be judged by what it does to the heat.
+ *  the CPU clocks, where the phone lets an app read it the GPU's load, the free memory and the display's refresh rate, and
+ *  what else is going on (PhoneUse). With it a change can be judged by what it does to the heat.
  *  A few hundred small reads a minute on a thread of its own; nothing while the game is held (in the background). */
 final class PowerLog {
     interface Sink { void line(String text); }
@@ -32,7 +32,7 @@ final class PowerLog {
     private static final int TOP=8;
     private static final String CPU="/sys/devices/system/cpu", KGSL="/sys/class/kgsl/kgsl-3d0/";
     private static final String[] GPU_FILES={KGSL+"gpuclk",KGSL+"clock_mhz",KGSL+"devfreq/cur_freq","/sys/kernel/gpu/gpu_clock",
-        KGSL+"max_gpuclk",KGSL+"max_clock_mhz",KGSL+"thermal_pwrlevel",KGSL+"num_pwrlevels",KGSL+"temp",KGSL+"gpu_busy_percentage"};
+        KGSL+"max_gpuclk",KGSL+"max_clock_mhz",KGSL+"thermal_pwrlevel",KGSL+"num_pwrlevels",KGSL+"temp",KGSL+"gpu_busy_percentage",KGSL+"gpu_clock_stats"};
     /** The GPU's clocks, and what the phone's heat control holds it to: these change while the phone gets hot. */
     private static final String[] GPU_TABLES={KGSL+"freq_table_mhz",KGSL+"gpu_available_frequencies",KGSL+"devfreq/available_frequencies"};
     private static final String[] GPU_CAPS={KGSL+"thermal_pwrlevel",KGSL+"max_clock_mhz",KGSL+"max_pwrlevel",KGSL+"devfreq/max_freq",KGSL+"temp"};
@@ -51,9 +51,11 @@ final class PowerLog {
     void start() {
         if (pid<=0 || thread!=null) return;
         thread=new Thread(() -> {
-            try { run(); }
+            PhoneUse phone=null;
+            try { phone=new PhoneUse(activity); run(phone); }
             catch (InterruptedException ignored) {}
             catch (RuntimeException e) { android.util.Log.w("Bloodborne","power log: "+e); }
+            finally { if (phone!=null) phone.stop(); }
         },"Bloodborne-power");
         thread.setDaemon(true); thread.setPriority(Thread.MIN_PRIORITY);
         thread.start();
@@ -69,7 +71,7 @@ final class PowerLog {
         } catch (IOException | RuntimeException e) { return null; }
     }
     /** The first whole number in the file, or -1. */
-    private static long number(File file,byte[] buffer) {
+    static long number(File file,byte[] buffer) {
         String text=read(file,buffer);
         return text==null ? -1 : firstNumber(text);
     }
@@ -171,7 +173,7 @@ final class PowerLog {
      *  A phone playing a game draws hundreds of milliamperes, so a small number can only be milliamperes. */
     static double milliamps(long raw) { return Math.abs(raw)>=20000 ? raw/1000.0 : raw; }
 
-    private void run() throws InterruptedException {
+    private void run(PhoneUse phone) throws InterruptedException {
         byte[] buffer=new byte[1024];
         long hz=100;
         try { hz=android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK); } catch (RuntimeException ignored) {}
@@ -213,6 +215,8 @@ final class PowerLog {
             if (table!=null) { sink.line("Power log: "+name.substring(name.lastIndexOf('/')+1)+": "+table.trim()); break; }
         }
 
+        for (String line:phone.start()) sink.line(line);
+
         Cpu cpu=new Cpu();
         double watts=0, amps=0, volts=0, seconds=0, gpu=0, gpuClock=0;
         double[] clock=new double[clocks.size()];
@@ -220,6 +224,7 @@ final class PowerLog {
         java.util.TreeSet<Integer> rates=new java.util.TreeSet<>();
         long frames=BbPresent.framesIfLoaded(), at=System.nanoTime(), own=android.os.Process.getElapsedCpuTime();
         cpu.add(threads(buffer),fastest); cpu.clear();
+        phone.begin();
         while (!stopped) {
             Thread.sleep(SAMPLE_MS);
             if (held.held()) {
@@ -228,6 +233,7 @@ final class PowerLog {
                 cpu.add(threads(buffer),fastest); cpu.clear();
                 watts=amps=volts=seconds=gpu=gpuClock=0; samples=powered=gpus=gpuClocks=0; java.util.Arrays.fill(clock,0); rates.clear();
                 frames=BbPresent.framesIfLoaded(); at=System.nanoTime(); own=android.os.Process.getElapsedCpuTime();
+                phone.begin();
                 continue;
             }
             Map<Integer,Stat> now=threads(buffer);
@@ -291,6 +297,8 @@ final class PowerLog {
                 for (int r:rates) { s.append(sep).append(r); sep="/"; }
                 s.append(" Hz");
             }
+            s.append(phone.end(cpu.total/(double)hz/seconds+(ownNow-own)/1000.0/seconds));
+            phone.begin();
             s.append("; threads: ").append(cpu.top(seconds,hz,TOP));
             sink.line(s.toString());
             own=ownNow; rates.clear();

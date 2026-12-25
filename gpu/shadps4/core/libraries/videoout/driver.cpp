@@ -17,6 +17,7 @@
 #include "common/assert.h"
 #include "bbport_tex_home.h"
 #include "bbport_adpf.h"
+#include "bbport_cpu_sample.h"
 #include "bbport_pace.h"
 #include "bbport_clock_cap.h"
 #include "bbport_toggles.h"
@@ -1219,6 +1220,7 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
 void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop) {
     // bbport: a frame is submitted: its CPU work duration goes to the performance hint session.
     BbPace::FrameSubmitted();
+    BbCpuSample::FrameSubmitted();
     BbClockCap::FrameSubmitted();
     BbAdpf::FrameSubmitted();
     const u64 latency_id = index == -1 ? 0 : Vulkan::FrameLatency::Begin(); // BB_LSFG_LATENCY

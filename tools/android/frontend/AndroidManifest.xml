@@ -18,6 +18,8 @@
          created; a refusal only hides the progress notification (the dialog still shows it). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The power log says when the screen is being recorded: that takes energy too (PhoneUse, Android 15 and newer). -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
     <!-- allowAudioPlaybackCapture: screen recorders may record the game's sound (targetSdk 28 apps
          are not capturable by default on Android 10+). -->
     <application android:label="Bloodborne" android:icon="@drawable/icon"
