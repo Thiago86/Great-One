@@ -180,6 +180,24 @@ Scheduler::~Scheduler() {
 #endif
 }
 
+namespace {
+/// Great-One: the render passes of a GPU sample (vk_gpu_profiler.h); the draw recording thread's alone.
+struct PassSample {
+    u64 begun = 0;  ///< render passes
+    u64 cuts = 0;   ///< the same pass begun again after a cut of the command stream (MaybeSplit, a direct segment)
+    u64 breaks = 0; ///< the same pass begun again after something ended it
+    std::unordered_map<void*, u64> callers; ///< what did
+} pass_sample;
+
+bool PassBreakTrace() {
+    static const bool trace = [] {
+        const char* env = std::getenv("BB_PASS_BREAK_TRACE");
+        return env && env[0] == '1';
+    }();
+    return trace;
+}
+} // namespace
+
 void Scheduler::BeginRendering(const RenderState& new_state) {
     if (is_rendering && render_state == new_state) {
         return;
@@ -187,9 +205,19 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     // bbport: a cut of the command stream (MaybeSplit) closed this render pass; it continues
     // in the next command buffer without clearing its attachments again.
     const bool resume = resume_rendering && !is_rendering && render_state == new_state;
-    if (!is_rendering && render_state == new_state && pass_end_caller) {
+    const bool again = !is_rendering && render_state == new_state && !resume && pass_end_caller;
+    if (const auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) [[unlikely]] {
+        ++pass_sample.begun;
+        pass_sample.cuts += resume;
+        if (again) {
+            ++pass_sample.breaks;
+            ++pass_sample.callers[pass_end_caller];
+        }
+    }
+    if (again && PassBreakTrace()) {
         TracePassBreak(pass_end_caller);
     }
+    pass_end_caller = nullptr;
     resume_rendering = false;
     EndRendering();
     CarrySuspend(false);
@@ -278,11 +306,7 @@ void Scheduler::EndRendering() {
     if (!is_rendering) {
         return;
     }
-    static const bool trace = [] {
-        const char* env = std::getenv("BB_PASS_BREAK_TRACE");
-        return env && env[0] == '1';
-    }();
-    if (trace) {
+    if (PassBreakTrace() || GpuProfiler::Get()) {
         pass_end_caller = __builtin_return_address(0);
     }
     CarrySuspend(true);
@@ -353,12 +377,16 @@ bool HoistEnabled() {
     return enabled;
 }
 
-bool HoistStatsEnabled() {
+bool HoistStatsPeriodic() {
     static const bool enabled = [] {
         const char* env = std::getenv("BB_PASS_BREAK_TRACE");
         return BbStats::enabled || (env && env[0] == '1');
     }();
     return enabled;
+}
+/// Great-One: counted during a GPU sample too, which prints them at its end (PrintPassSample).
+bool HoistStatsEnabled() {
+    return HoistStatsPeriodic() || GpuProfiler::Get();
 }
 
 /// BB_HOIST_HOLD_SIGNALS=1: fences inside a hoist window wait for it to close instead of forcing
@@ -395,18 +423,18 @@ size_t HoistSplitMult() {
 
 std::atomic<u64> hoist_closed_valve{0}, hoist_closed_cap{0}, hoist_closed_normal{0};
 
-void PrintHoistStats() {
+void PrintHoistStats(bool now_please) {
     static std::mutex mutex;
     static auto last = std::chrono::steady_clock::now();
     static u64 printed_hoisted = 0, printed_windows = 0, printed_spliced = 0;
     static u64 printed_valve = 0, printed_cap = 0, printed_normal = 0;
     static u64 printed_fallbacks[HoistFallbackCount]{};
     const auto now = std::chrono::steady_clock::now();
-    if (now - last < std::chrono::seconds(5)) {
+    if (now - last < std::chrono::seconds(5) && !now_please) {
         return;
     }
     std::scoped_lock lk{mutex};
-    if (now - last < std::chrono::seconds(5)) {
+    if (now - last < std::chrono::seconds(5) && !now_please) {
         return;
     }
     const u64 hoisted = hoisted_commands.load(std::memory_order_relaxed);
@@ -529,6 +557,27 @@ constexpr vk::AccessFlags2 AllAccess =
     vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
 
 } // namespace
+
+void Scheduler::PrintPassSample(u64 frames) {
+    const double n = double(std::max<u64>(frames, 1));
+    std::printf("Render passes: %.1f a frame; the same one begun again: %.1f after a cut of the command stream, %.1f after:",
+                pass_sample.begun / n, pass_sample.cuts / n, pass_sample.breaks / n);
+    std::vector<std::pair<u64, void*>> top;
+    for (const auto& [address, count] : pass_sample.callers) {
+        top.emplace_back(count, address);
+    }
+    std::ranges::sort(top, std::greater{});
+    for (size_t i = 0; i < std::min<size_t>(top.size(), 8); ++i) {
+        Dl_info info{};
+        dladdr(top[i].second, &info);
+        std::printf(" %.1f x +0x%lx", top[i].first / n,
+                    static_cast<unsigned long>(reinterpret_cast<uintptr_t>(top[i].second) -
+                                               reinterpret_cast<uintptr_t>(info.dli_fbase)));
+    }
+    std::printf("\n");
+    pass_sample = {};
+    PrintHoistStats(true);
+}
 
 bool Scheduler::HoistRanges::Overlaps(const void* buffer, u64 start, u64 end) const noexcept {
     for (const Range& range : tail) {
@@ -668,8 +717,8 @@ void Scheduler::CloseHoistWindow() {
     pass_writes.Clear();
     prepass_reads.Clear();
     prepass_writes.Clear();
-    if (HoistStatsEnabled()) {
-        PrintHoistStats();
+    if (HoistStatsPeriodic()) {
+        PrintHoistStats(false);
     }
 }
 
