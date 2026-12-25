@@ -34,7 +34,8 @@ This is our version, changed since December 2026 from another project ([credits]
 
 - **Sharpening without copies.** With GSR 2, the whole frame was written to memory four times until it was sharpened and ready. Now it is written once. In 24 frames compared on a computer, with sharpness at 0.60, no color changed by more than 1 level in 255.
 - **No empty passes.** The game asks for about 12 draws a frame that go nowhere, and each one cost the GPU a pass that drew nothing. They are gone, and a frame's commands go out in a few blocks instead of 20.
-- **A steady pace when the phone gets hot.** A hot GPU lowers its own clock, and 30 FPS become 21 to 26, changing every second. The game then runs at a constant 24 FPS (48 on the screen with frame generation) and returns to 30 once the phone can keep it.
+- **60 on the screen when the phone gets hot.** A hot phone lowers its own clocks, and 30 FPS become 21 to 26, changing every second. Shortly before that, the game now makes 20 frames of its own and frame generation adds two after each: the screen stays at 60 while the phone works less (by our estimate, a third less for the CPU and a fifth less for the GPU). The game keeps its speed, but the controls answer a little later. It returns to 30 once the phone is cooler. Frame generation has to be on.
+- **Drawing steps in one piece.** The game's copies cut its biggest drawing step into about 27 pieces a frame, and at every cut the GPU had to save the picture's layers and load them again. Now the copies go first and the step stays whole. In the first minutes the app tries both ways in the game itself and keeps the one that costs less.
 - **Lighter frame generation.** The motion search uses the size the game draws the scene in, not a larger one: the default flow scale went from 0.75 to 0.60.
 - **A 60 Hz screen without frame generation.** It used to stay at 120 Hz for nothing.
 - **The screen enlarges the picture, not the GPU.** At 720p a finished frame is 1560×720 on the S25 Ultra. The GPU used to enlarge each one to 3120×1440, frame generation included. Those steps now handle a quarter of the pixels.
@@ -43,10 +44,10 @@ This is our version, changed since December 2026 from another project ([credits]
 - **GPU hang markers are off.** The GPU wrote 1,450 to 2,580 notes per frame, only to investigate hangs.
 - **Less memory held.** On phones with up to 12 GB, up to 320 MB of idle upload memory goes back to the system.
 - **Turnip Gen8 V37 on Adreno 8xx.** V41 lost the GPU several times on the S25 Ultra; V37 did not in the same place.
-- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use.
-- **A ceiling for the CPU's clock: not working on the S25 Ultra yet.** For the same 29 FPS it drew 7.1 W with the CPU above 2 GHz and 6.0 W between 1.6 and 2 GHz, so holding the clock down is worth it. But Samsung's system refused the request in version 13. Version 14 tries other ways and writes in the log what the phone accepted.
+- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording.
+- **A ceiling for the CPU's clock: the S25 Ultra refuses it.** For the same 29 FPS it drew 7.1 W with the CPU above 2 GHz and 6.0 W between 1.6 and 2 GHz, so holding the clock down would pay off. But Samsung's system refused every way we tried in versions 13 and 14.
 
-The screen's enlarging, the hang markers, the steady pace and the CPU ceiling can be switched in Menu → **Debug options**.
+The screen's enlarging, the hang markers, the 60 on a hot phone, the whole drawing steps and the CPU ceiling can be switched in Menu → **Debug options**.
 
 ## Tested on the Galaxy S25 Ultra
 
@@ -60,11 +61,12 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Turnip V37 driver | No GPU loss since the change |
 | Speed, with a 30 FPS limit and 2× frame generation | Version 12: 28 to 30 FPS for the first 5 minutes and above 27 up to 7; with the phone hot it fell below 20 |
 | The same on the charger, starting at 38 °C | Version 13: 30 FPS for about 3 minutes, then 21 to 27 (43 to 53 on the screen) |
+| Off the charger, starting at 37.5 °C | Version 14: about 57 on the screen for 3 and a half minutes, then 26 to 42. The phone drew 7 to 10 W, some 3 W more than the game accounts for. We are looking for where they go |
 | Hot phone, without frame generation | Version 13: 25 FPS. Frame generation does not make the game faster: it only hides the drop |
 | Heat without a cooler | 5 to 8 W. The phone cut its speed after about 4 minutes in version 11 and about 7 in version 12, which started cooler. We are still working on it |
 | Returning to a lamp | The game closed once; cause not found |
 | Textures with little memory | Fixed in version 12: none reloaded for lack of memory in 8 minutes |
-| Version 14 | Tested on a computer only so far |
+| Version 15 | Tested on a computer only so far |
 
 ### The settings we use
 
@@ -117,7 +119,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 14 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 15 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -152,7 +154,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 15 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 16 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
@@ -161,6 +163,7 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
+| **15** | Dec 25, 2026 | 60 on the screen when the phone gets hot (20 × 3), drawing steps in one piece, the log shows what else uses energy |
 | **14** | Dec 25, 2026 | Sharpening without copies, no empty passes, a steady 24 FPS when hot, lighter frame generation |
 | **13** | Dec 25, 2026 | A try at a ceiling for the CPU's clock (the S25 Ultra refused); the log shows where the GPU's time goes |
 | **12** | Dec 25, 2026 | Textures stay loaded when memory is tight; 24 FPS limit; menu without the donation button; more data in the power log |
@@ -168,7 +171,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 14 are based on 2.5.1 (branches `versao-12`, `versao-13` and `versao-14`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 15 are based on 2.5.1 (branches `versao-12` to `versao-15`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 
