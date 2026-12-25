@@ -103,6 +103,11 @@ bool Read(const char* path, State& state) {
             }
         } else if (key == "model") {
             ParseModel(value, parsed.model); // an unknown value keeps the last one
+        } else if (key == "images8") {
+            const long i = std::strtol(value, &stop, 10);
+            if (stop != value) {
+                parsed.images8 = i != 0;
+            }
         }
     }
     if (!has_multiplier) {
@@ -133,6 +138,8 @@ State FromEnvironment() {
     if (const char* model = std::getenv("BB_LSFG_MODEL"); model && *model) {
         ParseModel(model, state.model);
     }
+    const char* format = std::getenv("BB_LSFG_FORMAT");
+    state.images8 = format && !std::strcmp(format, "rgba8");
     return state;
 }
 

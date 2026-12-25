@@ -31,7 +31,7 @@
 // model, default) and fp16 (1, default: half-precision SPIR-V when Lossless.dll and the GPU have it,
 // else the full-precision SPIR-V of the dll, the translated DXBC as the last resort) come from bb_lsfg_state.h (the app's live lsfg.state file; the presenter makes a
 // new Lsfg when they change). Environment: BB_LSFG_DLL (the player's Lossless.dll, else bbport/ or shared
-// storage), BB_LSFG_FORMAT (rgba16f, default, like the layer; rgba8),
+// storage), BB_LSFG_FORMAT (rgba16f, default, like the layer; rgba8; the state file's images8 is the live setting),
 // BB_LSFG_SYNC (fd, default; host), BB_LSFG_PACE (1, default: the presenter spaces the frames),
 // BB_LSFG_STATS (1: real/generated presents per second in the log), BB_LSFG_LIB (path of the library),
 // BB_LSFG_CHAIN (1, default: GPU-side synchronization; 0: CPU waits), BB_LSFG_FRAMES (1, default: the

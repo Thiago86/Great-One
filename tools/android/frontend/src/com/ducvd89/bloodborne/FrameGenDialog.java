@@ -126,9 +126,13 @@ final class FrameGenDialog {
         final Switch half=new Switch(activity); half.setText("Half precision, FP16 (recommended)"); half.setTextSize(15);
         half.setChecked("1".equals(get(ini,"lsfg_fp16","1"))); half.setPadding(0,dp(6),0,dp(6));
         box.addView(half);
+        final Switch images8=new Switch(activity); images8.setText("8-bit images (lighter, new)"); images8.setTextSize(15);
+        images8.setChecked("1".equals(get(ini,"lsfg_images8","0"))); images8.setPadding(0,dp(6),0,dp(6));
+        box.addView(images8);
         final TextView halfNote=note(box,"Recommended: 2× with performance mode and FP16 on. "
             +"FP16 is faster on most phones and falls back to full precision if the GPU or driver can't. "
-            +"A change restarts frame generation for a moment, while you play.",0.7f);
+            +"8-bit images halve what the GPU copies for frame generation; the picture has 8 bits anyway. Turn them off if the "
+            +"generated frames look wrong. A change restarts frame generation for a moment, while you play.",0.7f);
         halfNote.setPadding(0,0,0,dp(4));
 
         // Model: Lossless Scaling's LSFG 3.1 or 4.0 (grayed out until a Lossless.dll is found; its Steam download
@@ -187,6 +191,7 @@ final class FrameGenDialog {
         final Runnable modelOptions=() -> {
             boolean on=!fsr && checked(multiplier)>0 && !lsfg4Radio.isChecked();
             performance.setEnabled(on); half.setEnabled(on);
+            images8.setEnabled(!fsr && checked(multiplier)>0 && !makoRadio.isChecked()); // MAKO-FG's are 8-bit always
         };
         final RadioButton[] models={lsfgRadio,lsfg4Radio,makoRadio};
         for (RadioButton model:models) model.setOnCheckedChangeListener((b,on) -> {
@@ -212,7 +217,7 @@ final class FrameGenDialog {
         if (fsr) {
             multiplier.setEnabled(false);
             for (int i=0;i<multiplier.getChildCount();++i) multiplier.getChildAt(i).setEnabled(false);
-            flow.setEnabled(false); performance.setEnabled(false); half.setEnabled(false);
+            flow.setEnabled(false); performance.setEnabled(false); half.setEnabled(false); images8.setEnabled(false);
         } else {
             final Runnable enable=() -> {
                 boolean on=checked(multiplier)>0;
@@ -240,8 +245,9 @@ final class FrameGenDialog {
                 changed.put("lsfg_performance",fast ? "1" : "0");
                 changed.put("lsfg_fp16",fp16 ? "1" : "0");
                 changed.put("lsfg_model",model);
+                changed.put("lsfg_images8",images8.isChecked() ? "1" : "0");
                 // The running game follows lsfg.state (libbbgpu reads it): no restart.
-                boolean ok=settings.setAll(changed) && writeState(state,m,flowScale,fast,fp16,model);
+                boolean ok=settings.setAll(changed) && writeState(state,m,flowScale,fast,fp16,model,images8.isChecked());
                 String name=mako ? "MAKO-FG" : "lsfg4".equals(model) ? "LSFG 4.0" : "Lossless Scaling";
                 Toast.makeText(activity,!ok ? "Frame generation could not be saved"
                     : m>0 && mako && !MakoModel.installed(base) ? "MAKO-FG stays off: its model is not in this build"
@@ -258,12 +264,12 @@ final class FrameGenDialog {
         return -1;
     }
 
-    /** "multiplier=2\nflow=0.75\nperformance=1\nfp16=1\nmodel=lsfg\n" (multiplier 0: off), written whole and synced,
+    /** "multiplier=2\nflow=0.75\nperformance=1\nfp16=1\nmodel=lsfg\nimages8=0\n" (multiplier 0: off), written whole and synced,
      *  then renamed so the game never reads half of it. */
-    private static boolean writeState(File state,int multiplier,String flow,boolean performance,boolean fp16,String model) {
+    private static boolean writeState(File state,int multiplier,String flow,boolean performance,boolean fp16,String model,boolean images8) {
         try {
             SafeWrite.write(state,"multiplier="+multiplier+"\nflow="+flow+"\nperformance="+(performance ? 1 : 0)
-                +"\nfp16="+(fp16 ? 1 : 0)+"\nmodel="+model(model)+"\n");
+                +"\nfp16="+(fp16 ? 1 : 0)+"\nmodel="+model(model)+"\nimages8="+(images8 ? 1 : 0)+"\n");
         } catch (Exception ex) { android.util.Log.e("Bloodborne","lsfg state: "+ex); return false; }
         return true;
     }
