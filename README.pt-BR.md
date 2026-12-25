@@ -32,7 +32,11 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 
 ### Velocidade e calor
 
-- **Teto para o relógio do processador.** Para fazer os mesmos 29 FPS, o S25 Ultra gastou em média 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz. O app agora segura o relógio enquanto o jogo mantém o limite de FPS e solta sozinho se faltar quadro ou durante o carregamento. Precisa do Android 17 e de um processador sem núcleos lentos, como o Snapdragon 8 Elite.
+- **Nitidez sem cópias.** Com o GSR 2, o quadro inteiro era gravado quatro vezes na memória até receber a nitidez e ficar pronto. Agora é uma vez só. Em 24 quadros comparados no computador, com a nitidez em 0,60, nenhuma cor mudou mais que 1 nível em 255.
+- **Etapas vazias fora.** O jogo pede uns 12 desenhos sem destino por quadro, e cada um custava ao chip gráfico uma etapa que não desenhava nada. Elas somem, e os comandos do quadro vão em poucos blocos em vez de 20.
+- **Ritmo fixo quando o celular esquenta.** O chip gráfico quente baixa o próprio relógio, e os 30 FPS viram 21 a 26, mudando a cada segundo. O jogo então passa a 24 FPS constantes (48 na tela com a geração de quadros) e volta aos 30 quando o celular dá conta.
+- **Geração de quadros mais leve.** A busca de movimento usa o tamanho em que o jogo desenha a cena, e não um maior: a escala padrão passou de 0,75 para 0,60.
+- **Tela em 60 Hz sem a geração de quadros.** Antes ela ficava em 120 Hz sem necessidade.
 - **Quem amplia a imagem é a tela, não o chip gráfico.** Na resolução 720p, o quadro pronto tem 1560×720 no S25 Ultra. Antes, o chip gráfico ampliava cada um para 3120×1440, inclusive na geração de quadros. Agora essas etapas lidam com um quarto dos pixels.
 - **As texturas ficam carregadas.** Com pouca memória livre, o jogo ficava jogando texturas fora e carregando de novo: 7.899 vezes em uma sessão de cinco minutos. Agora só sai o que está parado há algum tempo.
 - **Limite de 24 FPS**, para jogar sem cooler: um quinto a menos de quadros para calcular do que em 30. Com a geração de quadros em 2×, a tela recebe 48 por segundo.
@@ -40,8 +44,9 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Menos memória parada.** Em celulares com até 12 GB, até 320 MB de memória de carga sem uso voltam para o sistema.
 - **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
 - **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador.
+- **Teto para o relógio do processador: ainda não funciona no S25 Ultra.** Para os mesmos 29 FPS, ele gastou 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz, então vale a pena segurar o relógio. Mas o sistema da Samsung recusou o pedido na versão 13. A 14 tenta outros caminhos e escreve no log o que o celular aceitou.
 
-A ampliação pela tela, os marcadores e o teto do processador podem ser trocados em Menu → **Debug options**.
+A ampliação pela tela, os marcadores, o ritmo fixo e o teto do processador podem ser trocados em Menu → **Debug options**.
 
 ## Testado no Galaxy S25 Ultra
 
@@ -54,21 +59,24 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Login no Seamless Hunt | Não confirmado |
 | Driver Turnip V37 | Nenhum travamento do chip gráfico desde a troca |
 | Velocidade, com limite de 30 FPS e geração de quadros em 2× | Versão 12: de 28 a 30 FPS nos primeiros 5 minutos e acima de 27 até os 7; com o celular quente, caiu para menos de 20 |
+| O mesmo no carregador, começando com 38 °C | Versão 13: 30 FPS por uns 3 minutos, depois de 21 a 27 (43 a 53 na tela) |
+| Celular quente, sem a geração de quadros | Versão 13: 25 FPS. Ela não faz o jogo ficar mais rápido: só esconde a queda |
 | Calor sem cooler | De 5 a 8 W. O celular cortou a velocidade depois de uns 4 minutos na versão 11 e de uns 7 na 12, que começou mais fria. Ainda estamos trabalhando nisso |
 | Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
 | Texturas com pouca memória | Corrigido na versão 12: nenhuma recarga por falta de memória em 8 minutos |
-| Versão 13 | Por enquanto, testada só no computador |
+| Versão 14 | Por enquanto, testada só no computador |
 
 ### Os ajustes que usamos
 
 Uma instalação nova já começa com eles, menos a geração de quadros:
 
 - **Graphics settings:** resolução 720p, GSR 2 em Balanced, limite de 30 FPS, VSync desligado, Model detail em Game default, Texture quality em Auto, efeitos desligados.
-- **Bloodframe:** LSFG 3.1 em 2×, performance mode e FP16 ligados. Ele começa desligado porque precisa do seu próprio `Lossless.dll`.
+- **Bloodframe:** LSFG 3.1 em 2×, flow scale 0.60, performance mode e FP16 ligados. Ele começa desligado porque precisa do seu próprio `Lossless.dll`.
 
 ### Para jogar sem cooler
 
 - **Deixe o jogo fora do Gaming Hub da Samsung.** Neste celular o jogo ficou mais lento e esquentou muito mais com ele.
+- **Jogue fora do carregador.** Carregar esquenta a bateria junto com o jogo.
 - **Feche vídeos flutuantes.** Eles ocupam memória e gastam energia enquanto você joga.
 - **Teste o limite de 24 FPS** com a geração de quadros em 2×.
 
@@ -109,7 +117,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 13 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 14 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -117,7 +125,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 - **Lossless Scaling (LSFG 3.1)**, o padrão, usa o seu próprio `Lossless.dll`.
 - **MAKO-FG** (experimental) não precisa de arquivo nenhum.
 
-Recomendado: 2×, performance mode e FP16 ligados.
+Recomendado: 2×, performance mode e FP16 ligados. **8-bit images** corta pela metade as cópias da geração de quadros; é novo e começa desligado.
 
 ### Drivers do chip gráfico
 
@@ -144,7 +152,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 14 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 15 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -153,13 +161,14 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
-| **13** | 25/12/2026 | Teto para o relógio do processador; o log mostra onde o chip gráfico gasta o tempo |
+| **14** | 25/12/2026 | Nitidez sem cópias, etapas vazias fora, ritmo fixo de 24 FPS quando esquenta, geração de quadros mais leve |
+| **13** | 25/12/2026 | Tentativa de teto para o relógio do processador (o S25 Ultra recusou); o log mostra onde o chip gráfico gasta o tempo |
 | **12** | 25/12/2026 | Texturas ficam carregadas com pouca memória; limite de 24 FPS; menu sem o botão de doação; mais dados no registro de consumo |
 | **11** | 25/12/2026 | A tela amplia a imagem; marcadores de travamento desligados; menos memória parada; registro de consumo |
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 13 usam a base 2.5.1 (branches `versao-12` e `versao-13`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 14 usam a base 2.5.1 (branches `versao-12`, `versao-13` e `versao-14`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 
