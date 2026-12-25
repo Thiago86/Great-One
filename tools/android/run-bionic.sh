@@ -215,6 +215,10 @@ echo "GPU hang markers: $crumbs"
 # The two-stage draw pipeline (bb:DrawRec) frees the GPU command thread: 31 -> 34 FPS on the Thor
 # with all cores. BB_DRAW_PIPE=0 in bionic-local.sh turns it off.
 export BB_DRAW_PIPE=${BB_DRAW_PIPE:-1}
+# One thread writes the Vulkan commands (libbbgpu's own choice is two from 8 cores up). With two, every 64 to 128 KB of
+# commands were cut off for the other one: 20 command buffers a frame on the S25 Ultra, each cut ending the render pass
+# and flushing the GPU. At 30 FPS the two together took a quarter of a core, so one keeps up.
+export BB_VK_RECORD_THREADS=${BB_VK_RECORD_THREADS:-1}
 export BB_WINDOW_SIZE=$output
 export BB_OUTPUT_RES=$output BB_LIVE_RES=0
 if [ -n "$render" ]; then export BB_RENDER_RES=$render; else unset BB_RENDER_RES; fi
