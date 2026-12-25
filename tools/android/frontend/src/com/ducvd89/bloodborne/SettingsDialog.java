@@ -114,8 +114,10 @@ final class SettingsDialog {
     private static final String[] UPSCALER_NAMES={"Off","FSR 3.1",
         "Snapdragon GSR 2\nQualcomm's upscaler made for Adreno; lighter than FSR 3.1"};
     private static final int FSR3=1;
-    private static final String[] FPS_VALUES={"30","40","45","60","0"};
-    private static final String[] FPS_NAMES={"30","40","45","60","Unlimited"};
+    private static final String[] FPS_VALUES={"24","30","40","45","60","0"};
+    private static final String[] FPS_NAMES={"24\nCooler: a fifth less to compute than 30. Best with frame generation x2 on a screen that offers 48 Hz",
+        "30","40","45","60","Unlimited"};
+    private static final int FPS_DEFAULT=1; // 30
     /** Snapdragon 8 Gen 2: three Cortex-A510, four Cortex-A715, one Cortex-X3. */
     private static final String[] CORE_NAMES={"Core 0 · efficiency A510 2.0 GHz","Core 1 · efficiency A510 2.0 GHz",
         "Core 2 · efficiency A510 2.0 GHz","Core 3 · performance A715 2.8 GHz","Core 4 · performance A715 2.8 GHz",
@@ -365,7 +367,7 @@ final class SettingsDialog {
         final Switch fps=toggle(box,"Show FPS","1".equals(get("show_fps","0")));
 
         heading(box,"FPS limit");
-        final RadioGroup fpsLimit=choices(box,FPS_NAMES,indexOf(FPS_VALUES,get("fps_limit","30"),0));
+        final RadioGroup fpsLimit=choices(box,FPS_NAMES,indexOf(FPS_VALUES,get("fps_limit","30"),FPS_DEFAULT));
         TextView fpsNote=new TextView(activity); fpsNote.setTextSize(13); fpsNote.setAlpha(0.7f);
         fpsNote.setText("Hooks in the game's code give it each frame's real time, so it keeps its speed at any limit.");
         box.addView(fpsNote);
@@ -417,7 +419,8 @@ final class SettingsDialog {
                 changed.put("aspect_ratio",ASPECT_VALUES[Math.max(0,checkedIndex(aspects))]);
                 changed.put("output_res",outIndex==0 ? "native" : out[0]+"x"+out[1]);
                 changed.put("upscaler",UPSCALER_VALUES[Math.max(0,checkedIndex(upscalers))]);
-                changed.put("fps_limit",FPS_VALUES[Math.max(0,checkedIndex(fpsLimit))]);
+                int fpsIndex=checkedIndex(fpsLimit);
+                changed.put("fps_limit",FPS_VALUES[fpsIndex<0 ? FPS_DEFAULT : fpsIndex]);
                 changed.put("frame_generation",frameGen.isChecked() && checkedIndex(upscalers)==FSR3 && !lossless ? "1" : "0");
                 changed.put("speed_floor",speedFloor.isChecked() ? "20" : "30");
                 changed.put("vsync",vsync.isChecked() ? "1" : "0");

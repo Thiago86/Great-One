@@ -526,7 +526,7 @@ public final class MainActivity extends Activity {
             : setting("upscaler")==null || "gsr2".equals(setting("upscaler")) ? "Snapdragon GSR 2" : "FSR 3.1";
         String limit=setting("fps_limit");
         setDetail(graphicsItem,upscaler+" · "+("0".equals(limit) ? "no FPS limit"
-            : (limit==null || !limit.matches("40|45|60") ? "30" : limit)+" FPS limit"));
+            : (limit==null || !limit.matches("24|40|45|60") ? "30" : limit)+" FPS limit"));
         setDetail(frameGenItem,FrameGenDialog.summary(setting("frame_generation"),setting("upscaler"),setting("lsfg_multiplier"),
             setting("lsfg_model"),frameGenReady()));
         String choice=gpuSetting();
@@ -1874,7 +1874,7 @@ public final class MainActivity extends Activity {
         return value;
     }
     /** Frame generation (Lossless Scaling, or FSR 3.1) presents 2-4 frames per game frame, spaced by FIFO evenly
-     *  only when the display runs at FPS limit x frames: that mode when the display has it (30x2: 60 Hz, 30x4,
+     *  only when the display runs at FPS limit x frames: that mode when the display has it (24x2: 48 Hz, 30x2: 60 Hz, 30x4,
      *  40x3, 60x2: 120 Hz), else the fastest one. Without frame generation, the system's choice. VSync (the vsync
      *  setting, which Lossless Scaling turns on by itself: a FIFO in the app's bbpresent) is what makes that
      *  spacing reliable: each presented frame then stays up for exactly one refresh, so a real frame and its
@@ -1885,8 +1885,8 @@ public final class MainActivity extends Activity {
         String lsfg=setting("lsfg_multiplier");
         int frames=lsfg!=null && lsfg.matches("[234]") && frameGenReady() ? Integer.parseInt(lsfg)
             : "1".equals(setting("frame_generation")) ? 2 : 1;
-        String limit=setting("fps_limit"); // as run-bionic.sh: 40, 45, 60, 0 (none), else 30
-        final float target=frames*("40".equals(limit) || "45".equals(limit) || "60".equals(limit)
+        String limit=setting("fps_limit"); // as run-bionic.sh: 24, 40, 45, 60, 0 (none), else 30
+        final float target=frames*("24".equals(limit) || "40".equals(limit) || "45".equals(limit) || "60".equals(limit)
             ? Integer.parseInt(limit) : "0".equals(limit) ? 1000 : 30);
         main.post(() -> {
             if (destroyed) return;

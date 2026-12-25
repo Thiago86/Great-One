@@ -457,7 +457,7 @@ if [ "${BB_ONLINE:-0}" != 1 ]; then
 fi
 # Local overrides for this device (experiments, tuning): sourced last, not part of the runtime.
 [ -f "$base/bionic-local.sh" ] && . "$base/bionic-local.sh"
-# FPS limit (fps_limit: 30, 40, 45, 60 or 0 for none) and the game's frame rate. Hooks in the game's code
+# FPS limit (fps_limit: 24, 30, 40, 45, 60 or 0 for none) and the game's frame rate. Hooks in the game's code
 # (gpu/shim/bbport_frame_rate.cpp, installed when the game loads) give the game each frame's real time
 # for its steps, at any limit including 30, and leave the limiting to the present thread (BB_FPS_LIMIT;
 # vblank 480 Hz, frames shown at once): frame drops below the limit keep the game's speed. They replace the
@@ -466,13 +466,13 @@ fi
 # BB_FRAME_HOOKS=0 (comparisons: today's timing; 30 without frame generation is the game's own).
 # After bionic-local.sh, so that it can set BB_FRAME_HOOKS=0.
 fps_limit=$(setting fps_limit)
-case $fps_limit in 30|40|45|60|0) ;; *) fps_limit=30 ;; esac
+case $fps_limit in 24|30|40|45|60|0) ;; *) fps_limit=30 ;; esac
 frame_hooks=1
 if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then frame_hooks=0; export BB_FRAME_HOOKS=0; else unset BB_FRAME_HOOKS; fi
 if [ "$frame_hooks" = 1 ]; then
     export BB_VBLANK_HZ=480 BB_FPS_LIMIT=$fps_limit
 else
-    case $fps_limit in 40|45|60|0) export BB_VBLANK_HZ=480 BB_FPS_LIMIT=$fps_limit ;;
+    case $fps_limit in 24|40|45|60|0) export BB_VBLANK_HZ=480 BB_FPS_LIMIT=$fps_limit ;;
         *) export BB_VBLANK_HZ=60 ;; esac
     # Frame generation adds frames on screen only: at the game's own 30 FPS timing a slower frame still
     # slows the game down. With it, 30 means the delta-time patch at 30 real frames a second. This is
