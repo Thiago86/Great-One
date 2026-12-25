@@ -25,6 +25,7 @@ final class DebugDialog {
         {"debug_fault_sleep_lock","Sleeping lock in the fault handler","Off: a spinning lock instead.","1"},
     };
     private static final String[][] EXPERIMENTAL={
+        {"cpu_ceiling","CPU clock ceiling (cooler)","While the game holds its FPS limit the CPU's clocks stay at 1.6 to 2.6 GHz, where they cost the least heat, and go up by themselves where frames would be lost. Needs Android 17, a chip without slow cores (Snapdragon 8 Elite) and an FPS limit of 45 or less. Turn off to compare.","1"},
         {"display_scaler","Display enlarges the picture (cooler)","The game's frames keep the size of the chosen resolution and the display hardware enlarges them, instead of the GPU: less GPU work, heat and memory, most of all with Bloodframe. Turn off if the picture looks worse.","1"},
         {"unified_memory","Unified memory","The game's buffers (vertex and index data) are shared with the GPU in place instead of copied: less RAM; textures stay copies. Adreno only; other GPUs and drivers that fail the start-up checks keep copies (see the log). Turn off if you see crashes or glitches.","1"},
         {"debug_vram_copy_queue","Free old GPU memory (FIFO)","Keeps GPU copies of game memory under a cap: once it is reached, throws away the oldest copies not used for 20 s, so memory stops growing on long sessions. Turn off if you see missing geometry or stutter.","1"},
