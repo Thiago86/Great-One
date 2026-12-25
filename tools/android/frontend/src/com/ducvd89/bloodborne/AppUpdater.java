@@ -106,6 +106,10 @@ final class AppUpdater {
 
     // ---- The check ----
     void check() {
+        // This fork's build (another package and signing key): the original project's releases cannot update it.
+        if (activity.getPackageName().endsWith(".nosso")) {
+            host.detail("Great-One build"); toast("This build does not update from the original project's releases"); return;
+        }
         if (checking) return;
         checking=true; host.detail("Checking…");
         Thread t=new Thread(() -> {
