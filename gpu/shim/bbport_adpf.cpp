@@ -9,6 +9,7 @@
 // they wait for work, so their CPU time says nothing about the frame and is not measured (they are
 // in the session, which is what the hint's boost applies to).
 #include "bbport_adpf.h"
+#include "bbport_clock_cap.h"
 #include "bbport_gpu_floor.h"
 #include "core/emulator_settings.h"
 
@@ -224,11 +225,14 @@ void EnsureSession() {
             return;
         }
         s.session_threads = s.tids.size();
+        s.attempts = 0;
         if (s.api.set_prefer_power_efficiency) {
             s.api.set_prefer_power_efficiency(s.session, false);
         }
-        std::printf("ADPF: session with %zu threads, target %.1f ms\n", s.session_threads,
-                    double(s.target_ns) / 1e6);
+        if (static int told = 0; told++ < 3) {
+            std::printf("ADPF: session with %zu threads, target %.1f ms\n", s.session_threads,
+                        double(s.target_ns) / 1e6);
+        }
         return;
     }
     // A thread joined later: replace the session's threads (API 34), else make the session again.
@@ -387,6 +391,16 @@ void FrameSubmitted() {
         return;
     }
     std::scoped_lock lk{s.lock};
+    // Great-One: under the CPU's clock ceiling the frames come in time as it is; the session would raise the clocks
+    // of its threads again. It is made anew when the ceiling is lifted.
+    if (BbClockCap::Holding()) {
+        if (s.session) {
+            s.api.close_session(s.session);
+            s.session = nullptr;
+            s.session_threads = 0;
+        }
+        return;
+    }
     const u64 now = NowNs();
     if (!s.session || s.dirty.exchange(false, std::memory_order_acquire)) {
         EnsureSession();
