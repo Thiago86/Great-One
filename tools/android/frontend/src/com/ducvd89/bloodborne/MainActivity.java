@@ -1078,7 +1078,7 @@ public final class MainActivity extends Activity {
         try {
             RuntimeInstaller.ensure(this, new File(FILES), message -> main.post(() -> status.setText(message)));
             // The runtime brought bbport.default.ini: settings defaults apply before the game reads bbport.ini.
-            try { SettingsDefaults.apply(new File(BASE)); main.post(() -> { if (drawerOpen) refreshDrawer(); }); }
+            try { SettingsDefaults.apply(new File(BASE)); SettingsDefaults.performanceProfile(new File(BASE)); main.post(() -> { if (drawerOpen) refreshDrawer(); }); }
             catch (Exception ex) { android.util.Log.e("Bloodborne","default settings: "+ex); }
             if (!new File(BASE,"bionic/bin/bb-probe").canExecute() || !new File(BASE,"run-bionic.sh").isFile())
                 throw new java.io.IOException("The Bloodborne runtime is missing. Install the runtime bundle.");
