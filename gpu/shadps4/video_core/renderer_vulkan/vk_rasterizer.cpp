@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <unordered_set>
 #include <xxhash.h>
 #include "video_core/buffer_cache/vram_pressure.h"
@@ -301,6 +302,10 @@ bool Rasterizer::DrawHasNoEffect(const GraphicsPipeline* pipeline, const RenderS
             return false;
         }
     }
+    return StagesWriteNothing(pipeline);
+}
+
+bool Rasterizer::StagesWriteNothing(const GraphicsPipeline* pipeline) {
     for (const auto* info : pipeline->GetStages()) {
         if (!info) {
             continue;
@@ -316,6 +321,46 @@ bool Rasterizer::DrawHasNoEffect(const GraphicsPipeline* pipeline, const RenderS
             }
         }
     }
+    return true;
+}
+
+bool Rasterizer::SkipDrawWithoutTarget(const GraphicsPipeline* pipeline) {
+    // Great-One: DrawHasNoEffect left such a draw out, but not the render pass around it: the pass before ended, one
+    // without attachments over 16384x16384 pixels began, and the next draw began its own again. ~12 of them a frame
+    // took 0.5 ms of GPU time on a cool Galaxy S25 Ultra and 1 ms on a hot one (GPU profile, "pass 16384x16384 []").
+    // The same test on the registers, before anything is bound: nothing of the draw is recorded and the pass goes on.
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_SKIP_EMPTY_DRAWS");
+        return !env || env[0] != '0';
+    }();
+    if (!enabled || pipeline->GetStages()[u32(Shader::SwStage::Fragment)] || OcclusionTranslated()) {
+        return false;
+    }
+    // PrepareRenderState's conditions for a target.
+    const auto& regs = Regs();
+    const auto& key = pipeline->GetGraphicsKey();
+    if (regs.color_control.mode != AmdGpu::ColorControl::OperationMode::Disable) {
+        for (s32 cb = 0; cb < std::bit_width(key.mrt_mask); ++cb) {
+            if ((key.mrt_mask & (1 << cb)) && regs.color_buffers[cb] && regs.color_target_mask.GetMask(cb)) {
+                return false;
+            }
+        }
+    }
+    if ((regs.depth_control.depth_enable && regs.depth_buffer.DepthValid()) ||
+        (regs.depth_control.stencil_enable && regs.depth_buffer.StencilValid()) || !StagesWriteNothing(pipeline)) {
+        return false;
+    }
+    // What PrepareRenderState leaves behind for the draws after such a one.
+    for (s32 cb = 0; cb < std::bit_width(key.mrt_mask); ++cb) {
+        cb_descs[cb].first = {};
+    }
+    db_desc.first = {};
+    gbuffer_draw = false;
+    if (upscaler->Enabled() && cb_descs[0].first) {
+        upscaler->OnColorTarget(cb_descs[0].first);
+    }
+    DebugState.IncDrawCall();
+    scheduler.KickRecording();
     return true;
 }
 
@@ -1772,6 +1817,9 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         scene_debug_frame = scene_debug && std::remove(scene_debug) == 0;
         scene_targets->debug = scene_debug_frame;
     }
+    if (SkipDrawWithoutTarget(pipeline)) {
+        return;
+    }
     bind_prepared = used_prepared;
     motion_draw = pipeline->GetGraphicsKey().motion_vectors;
     motion_geometry = 0;
@@ -2035,6 +2083,9 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     if (DrawPipe::OnStageB()) {
         FrameCapture::Poll();
         scheduler.PopPendingOperations();
+    }
+    if (SkipDrawWithoutTarget(pipeline)) {
+        return;
     }
     const VAddr count_address = indirect.count;
     const u32 stride = indirect.stride;
@@ -3125,6 +3176,24 @@ bool Rasterizer::IsComputeMetaClear(const Pipeline* pipeline) {
     return false;
 }
 
+namespace {
+/// Great-One: a dword copy shader over a target's memory that could not become an image copy runs as itself, with an
+/// image download before it and an upload after: said once per reason and size, 12 times at most.
+void NoteCopyKept(const char* why, u32 bytes, const VideoCore::Image* a, const VideoCore::Image* b) {
+    static std::set<std::pair<std::string_view, u32>> told;
+    if (bytes < 64_KB || told.size() >= 12 || !told.emplace(why, bytes).second) {
+        return;
+    }
+    const auto describe = [](const VideoCore::Image* image) {
+        return image ? fmt::format("{}x{} pitch {} {} {} bytes flags {:#x}", image->info.size.width, image->info.size.height,
+                                   image->info.pitch, vk::to_string(image->info.pixel_format), u64(image->info.guest_size),
+                                   u32(image->flags))
+                     : std::string{"none"};
+    };
+    std::printf("Image copy of %u bytes stays a shader (%s): %s; %s\n", bytes, why, describe(a).c_str(), describe(b).c_str());
+}
+} // namespace
+
 bool Rasterizer::IsComputeImageCopy(const Pipeline* pipeline, bool dry_run) {
     if (!pipeline->IsCompute()) {
         return false;
@@ -3153,12 +3222,19 @@ bool Rasterizer::IsComputeImageCopy(const Pipeline* pipeline, bool dry_run) {
 
     // Find images the buffer alias
     const auto image0_id = texture_cache.FindImageFromRange(buf0.base_address, buf0.GetSize());
-    if (!image0_id) {
-        return false;
-    }
     const auto image1_id =
-        texture_cache.FindImageFromRange(buf1.base_address, buf1.GetSize(), false);
-    if (!image1_id) {
+        image0_id ? texture_cache.FindImageFromRange(buf1.base_address, buf1.GetSize(), false) : VideoCore::ImageId{};
+    if (!image0_id || !image1_id) {
+        if (static u32 looks = 0; ++looks > 3000) { // the first minutes of play tell all
+            return false;
+        }
+        // (An image found without asking for its data to be safe says that it was not.)
+        const auto any = image0_id ? image0_id
+                                   : texture_cache.FindImageFromRange(buf0.base_address, buf0.GetSize(), false);
+        NoteCopyKept(image0_id ? (desc1.is_written ? "no image at the destination" : "no image at the source")
+                     : any     ? (desc0.is_written ? "destination not safe to download" : "source not safe to download")
+                               : (desc0.is_written ? "no image at the destination (0)" : "no image at the source (0)"),
+                     buf0.GetSize(), any ? &texture_cache.GetImage(any) : nullptr, nullptr);
         return false;
     }
 
@@ -3174,6 +3250,7 @@ bool Rasterizer::IsComputeImageCopy(const Pipeline* pipeline, bool dry_run) {
     if (image_size != image1.info.guest_size || image0.info.pitch != image1.info.pitch ||
         buf0.GetSize() < image_size || buf0.GetSize() - image_size > MaxTail ||
         image0.info.num_bits != image1.info.num_bits) {
+        NoteCopyKept("the images differ", buf0.GetSize(), &image0, &image1);
         return false;
     }
 
