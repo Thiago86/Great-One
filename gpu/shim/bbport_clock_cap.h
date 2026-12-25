@@ -6,10 +6,14 @@
 // the threads wait for the next frame. Measured on a Galaxy S25 Ultra at the same 29 FPS: 7.1 W with the clocks
 // above 2 GHz, 6.0 W with them at 1.6 to 2.0 GHz. That difference is heat, and heat is what ends the 30 FPS.
 //
-// Since Android 17 an app may set its own threads' utilization clamp (sched_setattr, uclamp.max), which the
-// governor of this chip follows. The ceiling moves by what the frame rate says (bbport_clock_cap_rule.h) and is
-// lifted while the game loads. Only on phones whose cores are all fast ones (3 GHz and more) and with a frame limit
-// of 45 or less; elsewhere, on older Android and with BB_CPU_CAP=0 nothing changes. BB_CPU_CAP_MHZ=N holds it at N.
+// Since Android 17 an app may ask for a utilization clamp on its own threads (sched_setattr, uclamp.max), which the
+// governor of this chip follows; whether the phone's kernel grants it is tried first, step by step (the S25 Ultra's
+// answered EPERM to the first try, version 13). Where it does, the ceiling moves by what the frame rate says
+// (bbport_clock_cap_rule.h) and is lifted while the game loads; where a clamp can only go down, a mild one stays for
+// the session; where it is refused, the performance hint session is tried in its three ways and the one that needs
+// the lowest clocks stays (bbport_hint_trial.h, BB_HINT_TRIAL=0: not). Only on phones whose cores are all fast ones
+// (3 GHz and more) and with a frame limit of 45 or less; elsewhere, on older Android and with BB_CPU_CAP=0 nothing
+// changes. BB_CPU_CAP_MHZ=N holds the ceiling at N.
 #pragma once
 
 namespace BbClockCap {
