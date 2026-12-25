@@ -8,7 +8,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Português (Brasil)</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/vers%C3%A3o-12-8b1e1e" alt="Versão 12">
+  <a href="https://github.com/Thiago86/Great-One/releases/latest"><img src="https://img.shields.io/github/v/release/Thiago86/Great-One?label=baixar&color=8b1e1e" alt="Baixar a última versão"></a>
   <img src="https://img.shields.io/badge/testado-Galaxy%20S25%20Ultra-d6a64a" alt="Testado no Galaxy S25 Ultra">
   <img src="https://img.shields.io/badge/Android-9%2B-3ddc84?logo=android&logoColor=white" alt="Android 9 ou mais novo">
   <img src="https://img.shields.io/badge/GPU-Adreno%206xx%20%7C%207xx%20%7C%208xx-lightgrey" alt="Adreno 6xx, 7xx e 8xx">
@@ -32,6 +32,7 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 
 ### Velocidade e calor
 
+- **Teto para o relógio do processador.** Para fazer os mesmos 29 FPS, o S25 Ultra gastou em média 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz. O app agora segura o relógio enquanto o jogo mantém o limite de FPS e solta sozinho se faltar quadro ou durante o carregamento. Precisa do Android 17 e de um processador sem núcleos lentos, como o Snapdragon 8 Elite.
 - **Quem amplia a imagem é a tela, não o chip gráfico.** Na resolução 720p, o quadro pronto tem 1560×720 no S25 Ultra. Antes, o chip gráfico ampliava cada um para 3120×1440, inclusive na geração de quadros. Agora essas etapas lidam com um quarto dos pixels.
 - **As texturas ficam carregadas.** Com pouca memória livre, o jogo ficava jogando texturas fora e carregando de novo: 7.899 vezes em uma sessão de cinco minutos. Agora só sai o que está parado há algum tempo.
 - **Limite de 24 FPS**, para jogar sem cooler: um quinto a menos de quadros para calcular do que em 30. Com a geração de quadros em 2×, a tela recebe 48 por segundo.
@@ -40,7 +41,7 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
 - **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador.
 
-A ampliação pela tela e os marcadores podem ser trocados em Menu → **Debug options**.
+A ampliação pela tela, os marcadores e o teto do processador podem ser trocados em Menu → **Debug options**.
 
 ## Testado no Galaxy S25 Ultra
 
@@ -52,10 +53,11 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Login no The Hunter's Dream | Funciona |
 | Login no Seamless Hunt | Não confirmado |
 | Driver Turnip V37 | Nenhum travamento do chip gráfico desde a troca |
-| Velocidade, com limite de 30 FPS e geração de quadros em 2× | De 26 a 29 FPS no começo; de 17 a 29 com o celular muito quente, conforme o lugar |
-| Calor sem cooler | De 5 a 7 W; depois de uns 4 minutos o celular corta a velocidade. Ainda estamos trabalhando nisso |
+| Velocidade, com limite de 30 FPS e geração de quadros em 2× | Versão 12: de 28 a 30 FPS nos primeiros 5 minutos e acima de 27 até os 7; com o celular quente, caiu para menos de 20 |
+| Calor sem cooler | De 5 a 8 W. O celular cortou a velocidade depois de uns 4 minutos na versão 11 e de uns 7 na 12, que começou mais fria. Ainda estamos trabalhando nisso |
 | Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
-| Versão 12 | Por enquanto, testada só no computador |
+| Texturas com pouca memória | Corrigido na versão 12: nenhuma recarga por falta de memória em 8 minutos |
+| Versão 13 | Por enquanto, testada só no computador |
 
 ### Os ajustes que usamos
 
@@ -72,7 +74,7 @@ Uma instalação nova já começa com eles, menos a geração de quadros:
 
 ## Como colocar o jogo para rodar
 
-1. **Tenha o app.** Ainda não há APK nesta página: [compile o seu](#compilar). O APK do projeto original não tem as nossas mudanças.
+1. **Baixe o app** em [Releases](https://github.com/Thiago86/Great-One/releases/latest) ou [compile o seu](#compilar). O APK do projeto original não tem as nossas mudanças.
 2. **Coloque o jogo no celular.** Em Menu → **Game folder**, escolha a pasta com o jogo 1.09 extraído (`eboot.bin`, `sce_module/`, `sce_sys/` e o resto) ou use **Install from PKG** (o jogo base e a atualização 1.09). Use o `eboot.bin` original: os já modificados para 60 FPS travam. Testado com o **CUSA03173**.
 3. **Gere o código nativo**, uma única vez. O app avisa com **Native code needed**; toque em **Build on this phone** ([detalhes](#código-nativo)).
 4. **Escolha o idioma** em Menu → **Game settings** → **Language** → Português, Brasil.
@@ -107,7 +109,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 12 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 13 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -142,7 +144,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 12 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 13 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -151,12 +153,13 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **13** | 25/12/2026 | Teto para o relógio do processador; o log mostra onde o chip gráfico gasta o tempo |
 | **12** | 25/12/2026 | Texturas ficam carregadas com pouca memória; limite de 24 FPS; menu sem o botão de doação; mais dados no registro de consumo |
 | **11** | 25/12/2026 | A tela amplia a imagem; marcadores de travamento desligados; menos memória parada; registro de consumo |
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 12 usam a base 2.5.1 (branch `versao-12`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 13 usam a base 2.5.1 (branches `versao-12` e `versao-13`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 
