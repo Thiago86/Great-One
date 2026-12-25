@@ -5,6 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,6 +105,35 @@ void runtime_file_configure(const char *app0,const char *user) {
         runtime_file_mount(guest,path);
     }
 }
+/* Game mounts (including linked mod overlays) are read-only. Saves use other mounts. */
+static int game_path(const char *p) {
+    if (!p || !*p) return 0;
+    if (*p!='/') return 1;
+    return (!strncmp(p,"/app0",5) && (!p[5] || p[5]=='/')) ||
+           (!strncmp(p,"/hostapp",8) && (!p[8] || p[8]=='/'));
+}
+/* Brazilian Portuguese (system language 17): a European release shows the porbr texts but opens
+ * another language's voice banks. A sound/<name>_<lang>.fsb with a <name>_ptb.fsb beside it is
+ * answered with the latter; banks without one (music, effects) stay as asked. */
+static void brazilian_voice(char *path,size_t size) {
+    static int on=-1;
+    if (on<0) { const char *l=getenv("BB_LANGUAGE"); on=l && atoi(l)==17; }
+    if (!on) return;
+    size_t n=strlen(path);
+    if (n<8 || strcasecmp(path+n-4,".fsb") || !strstr(path,"/sound/")) return;
+    size_t u=n-4;
+    while (u>0 && isalpha((unsigned char)path[u-1])) --u;
+    size_t len=n-4-u;
+    char other[1024];
+    int found=0;
+    if (u>0 && path[u-1]=='_' && len>=2 && len<=4 && strncasecmp(path+u,"ptb",len) &&
+        (size_t)snprintf(other,sizeof(other),"%.*sptb.fsb",(int)u,path)<sizeof(other) && strlen(other)<size)
+        found=!access(other,R_OK);
+    static unsigned noted;
+    if (__atomic_fetch_add(&noted,1,__ATOMIC_RELAXED)<120)
+        printf("Voice: %s%s\n",strrchr(path,'/')+1,found ? " -> _ptb" : "");
+    if (found) memcpy(path,other,strlen(other)+1);
+}
 /* Resolve a guest path to a host path; returns 0 or a host errno. */
 static int translate(const char *guest,char *out,size_t size) {
     if (!guest || !*guest) return ENOENT;
@@ -122,6 +152,7 @@ static int translate(const char *guest,char *out,size_t size) {
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
     pthread_mutex_unlock(&lock);
+    if (!result && game_path(guest)) brazilian_voice(out,size);
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     /* BB_FILE_TRACE=1: every guest path the game opens, stats or checks (mods, missing files). */
     static int trace=-1;
@@ -222,13 +253,6 @@ static File *get(int fd) {
 static int audio_trace(void) { static int v=-1; if (v<0) { const char *e=getenv("BB_AUDIO_TRACE"); v=e && e[0]=='1'; } return v; }
 /* BB_SAVE_TRACE=1: every operation on save files (/savedataN). */
 static int save_trace(void) { static int v=-1; if (v<0) { const char *e=getenv("BB_SAVE_TRACE"); v=e && e[0]=='1'; } return v; }
-/* Game mounts (including linked mod overlays) are read-only. Saves use other mounts. */
-static int game_path(const char *p) {
-    if (!p || !*p) return 0;
-    if (*p!='/') return 1;
-    return (!strncmp(p,"/app0",5) && (!p[5] || p[5]=='/')) ||
-           (!strncmp(p,"/hostapp",8) && (!p[8] || p[8]=='/'));
-}
 /* Saves (/savedataN): see File. The copy starts as the old file unless the open truncates. */
 static unsigned temp_serial;
 static int copy_contents(int from,int to) {
