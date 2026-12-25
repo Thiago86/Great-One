@@ -1850,13 +1850,15 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             ResolveIndexBuffer(index_offset);
         }
     }
+    // Great-One: whatever ends the pass comes before the draw's own commands, so that the new one can begin in a command
+    // buffer of its own (Scheduler::PrepareRendering).
+    if (needs_barrier) {
+        runtime.FlushBarriers();
+    }
+    scheduler.PrepareRendering(state);
     EmitVertexBuffers();
     if (is_indexed) {
         EmitIndexBuffer();
-    }
-
-    if (needs_barrier) {
-        runtime.FlushBarriers();
     }
 
     // bbport: screen-space (clip disabled) draws into the upscaler's output-size images.
@@ -2106,9 +2108,9 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     }
     const auto state = BeginRendering(pipeline);
 
-    BindVertexBuffers(pipeline);
+    ResolveVertexBuffers(pipeline, nullptr);
     if (is_indexed) {
-        BindIndexBuffer();
+        ResolveIndexBuffer(0);
     }
 
     // bbport BB_UMA: what these bindings are (the buffer cache may share their memory).
@@ -2130,6 +2132,11 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
 
     if (needs_barrier) {
         runtime.FlushBarriers();
+    }
+    scheduler.PrepareRendering(state); // Great-One: as in DrawRecord
+    EmitVertexBuffers();
+    if (is_indexed) {
+        EmitIndexBuffer();
     }
 
     // bbport: screen-space (clip disabled) draws into the upscaler's output-size images.

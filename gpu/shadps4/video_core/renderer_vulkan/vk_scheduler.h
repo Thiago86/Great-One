@@ -19,6 +19,7 @@
 #include <thread>
 #include <queue>
 
+#include "bbport_pass_copies.h"
 #include "bbport_toggles.h"
 #include "bbport_wait.h"
 #include "common/assert.h"
@@ -659,6 +660,10 @@ public:
     /// Ordered chunks: the command chunks of `segment` (and all of the segments before it)
     /// that must be recorded before this chunk runs.
     u32 after = 0;
+    /// Great-One: and of the segment that is open for the copies of the pass running then (Scheduler::PrepareRendering), the
+    /// chunks handed over by then: more of them may follow while the pass goes on. ~0: none is open.
+    u32 open_segment = ~0u;
+    u32 open_after = 0;
 
 private:
     /// The recording thread last read these cache lines: the first write to each has to take
@@ -727,6 +732,19 @@ public:
 
     /// Starts a new rendering scope with provided state.
     void BeginRendering(const RenderState& new_state);
+
+    /// Great-One: before a draw records anything of its own, with the pass it draws in. When that is a new pass whose
+    /// copies would end it, the pass gets a command buffer of its own and the one before it stays open: a copy for a
+    /// draw of the pass goes to the end of that one whenever it comes (TryHoist). Before, a pass kept its commands to
+    /// itself for that and the game's next fence (~44 a frame) handed them over: the G-buffer pass of a frame was ended
+    /// and begun again more than 20 times by copies after that, each time storing and loading its seven attachments.
+    /// The fences still run after every command recorded before them. BB_SPLIT_PASSES=0: off.
+    void PrepareRendering(const RenderState& state);
+    /// Great-One: off and on again while the game runs (bbport_gpu_trial.h).
+    static void SetSplitPasses(bool on) noexcept {
+        split_passes_on.store(on, std::memory_order_relaxed);
+    }
+    [[nodiscard]] static bool SplitPassesWanted();
 
     /// Ends current rendering scope.
     [[gnu::noinline]] void EndRendering();
@@ -1049,7 +1067,7 @@ public:
 
     /// Whether BeginRendering(state) would start a new render pass.
     [[nodiscard]] bool WillBeginRendering(const RenderState& state) const {
-        return !(is_rendering && render_state == state);
+        return !(is_rendering && (render_state == state || GoesOnAfterClear(state)));
     }
 
     /// CommandBuffer() calls that waited for a recording thread (BB_FRAME_STATS).
@@ -1182,6 +1200,12 @@ private:
     /// Splices the prepass in front of the pass's first chunk and ends the window. Called by
     /// EndRendering and at the start of HandOver.
     void CloseHoistWindow();
+    /// Great-One: `next` is the open pass, which began with a clear, without the clear: the same pass goes on.
+    [[nodiscard]] bool GoesOnAfterClear(const RenderState& next) const;
+    /// Great-One: hands the copies recorded for the open command buffer before the pass to its recording thread.
+    void HandPrepass();
+    /// Great-One: nothing more goes into it: it is ended.
+    void EndPrepassSegment();
     RecordChunk& PrepassChunk() {
         if (!prepass_chunk) [[unlikely]] {
             prepass_chunk = AcquireChunk();
@@ -1345,10 +1369,21 @@ private:
     std::unique_ptr<RecordChunk> prepass_chunk;
     std::vector<std::unique_ptr<RecordChunk>> prepass_full;
     bool prepass_started = false; ///< the opening barrier is recorded
-    HoistRanges pass_reads, pass_writes;       ///< what the draws of the pass read / wrote
+    BbPassCopies::PassReads pass_reads;        ///< what the draws of the pass read (of buffers copies write into)
+    HoistRanges pass_writes;                   ///< and wrote
     bool pass_global_read = false, pass_global_write = false;
     bool pass_overflow = false;                ///< too many ranges: nothing more is hoisted
     HoistRanges prepass_reads, prepass_writes; ///< what the hoisted commands read / wrote
+    // Great-One: a pass in a command buffer of its own (PrepareRendering).
+    static inline std::atomic<bool> split_passes_on{true};
+    BbPassCopies::SplitPasses split_passes; ///< which passes get one
+    u64 pass_key = 0;            ///< the running pass's attachments (SplitPasses)
+    bool split_next = false;     ///< PrepareRendering made room: the next pass has the open segment before it
+    bool prepass_open = false;   ///< prepass_segment's command buffer is not ended yet
+    u32 prepass_segment = 0;
+    u32 prepass_copies = 0;      ///< hoisted in this window
+    u32 splits = 0;              ///< segments left open in this submission
+    bool pass_cleared = false;   ///< the open pass began with a clear (GoesOnAfterClear)
     void CarrySuspend(bool inside_render_pass) {
         if (carried_scope) {
             carried_scope->Suspend(inside_render_pass);
