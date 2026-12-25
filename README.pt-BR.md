@@ -1,0 +1,169 @@
+<h1 align="center">Great-One</h1>
+
+<p align="center">
+  <b>Bloodborne no Android</b>, com a dublagem brasileira, login online mais firme e melhorias de velocidade e calor.<br>
+  Jogado e testado no Galaxy S25 Ultra.
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Português (Brasil)</b></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/vers%C3%A3o-12-8b1e1e" alt="Versão 12">
+  <img src="https://img.shields.io/badge/testado-Galaxy%20S25%20Ultra-d6a64a" alt="Testado no Galaxy S25 Ultra">
+  <img src="https://img.shields.io/badge/Android-9%2B-3ddc84?logo=android&logoColor=white" alt="Android 9 ou mais novo">
+  <img src="https://img.shields.io/badge/GPU-Adreno%206xx%20%7C%207xx%20%7C%208xx-lightgrey" alt="Adreno 6xx, 7xx e 8xx">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
+</p>
+
+O Bloodborne (PS4, **v1.09**) roda aqui como código ARM64 nativo: é um port, não um emulador. É experimental. Você precisa ter a sua própria cópia do jogo; nenhum arquivo dele está neste repositório.
+
+Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro projeto ([créditos](#créditos-e-licença)).
+
+## O que nós mudamos
+
+### Idiomas
+
+- **Português (Brasil) agora toca a dublagem brasileira**, e não só os textos. A sua cópia do jogo precisa ter os arquivos de voz (`sound/*_ptb.fsb`). Os sons sem arquivo brasileiro continuam como eram.
+
+### Jogo online
+
+- **The Hunter's Dream:** o login pelo Discord não falha mais quando o celular corta a rede do app enquanto você está no navegador. O app tenta de novo até o código expirar e salva a conta mesmo que você tenha fechado a janela.
+- **Usuário e senha** são salvos enquanto você digita, então continuam lá quando você volta do navegador.
+
+### Velocidade e calor
+
+- **Quem amplia a imagem é a tela, não o chip gráfico.** Na resolução 720p, o quadro pronto tem 1560×720 no S25 Ultra. Antes, o chip gráfico ampliava cada um para 3120×1440, inclusive na geração de quadros. Agora essas etapas lidam com um quarto dos pixels.
+- **As texturas ficam carregadas.** Com pouca memória livre, o jogo ficava jogando texturas fora e carregando de novo: 7.899 vezes em uma sessão de cinco minutos. Agora só sai o que está parado há algum tempo.
+- **Limite de 24 FPS**, para jogar sem cooler: um quinto a menos de quadros para calcular do que em 30. Com a geração de quadros em 2×, a tela recebe 48 por segundo.
+- **Marcadores de travamento desligados.** O chip gráfico fazia de 1.450 a 2.580 anotações por quadro, só para investigar travamentos.
+- **Menos memória parada.** Em celulares com até 12 GB, até 320 MB de memória de carga sem uso voltam para o sistema.
+- **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
+- **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador.
+
+A ampliação pela tela e os marcadores podem ser trocados em Menu → **Debug options**.
+
+## Testado no Galaxy S25 Ultra
+
+Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
+
+| | Resultado |
+|---|---|
+| Dublagem brasileira | Funciona |
+| Login no The Hunter's Dream | Funciona |
+| Login no Seamless Hunt | Não confirmado |
+| Driver Turnip V37 | Nenhum travamento do chip gráfico desde a troca |
+| Velocidade, com limite de 30 FPS e geração de quadros em 2× | De 26 a 29 FPS no começo; de 17 a 29 com o celular muito quente, conforme o lugar |
+| Calor sem cooler | De 5 a 7 W; depois de uns 4 minutos o celular corta a velocidade. Ainda estamos trabalhando nisso |
+| Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
+| Versão 12 | Por enquanto, testada só no computador |
+
+### Os ajustes que usamos
+
+Uma instalação nova já começa com eles, menos a geração de quadros:
+
+- **Graphics settings:** resolução 720p, GSR 2 em Balanced, limite de 30 FPS, VSync desligado, Model detail em Game default, Texture quality em Auto, efeitos desligados.
+- **Bloodframe:** LSFG 3.1 em 2×, performance mode e FP16 ligados. Ele começa desligado porque precisa do seu próprio `Lossless.dll`.
+
+### Para jogar sem cooler
+
+- **Deixe o jogo fora do Gaming Hub da Samsung.** Neste celular o jogo ficou mais lento e esquentou muito mais com ele.
+- **Feche vídeos flutuantes.** Eles ocupam memória e gastam energia enquanto você joga.
+- **Teste o limite de 24 FPS** com a geração de quadros em 2×.
+
+## Como colocar o jogo para rodar
+
+1. **Tenha o app.** Ainda não há APK nesta página: [compile o seu](#compilar). O APK do projeto original não tem as nossas mudanças.
+2. **Coloque o jogo no celular.** Em Menu → **Game folder**, escolha a pasta com o jogo 1.09 extraído (`eboot.bin`, `sce_module/`, `sce_sys/` e o resto) ou use **Install from PKG** (o jogo base e a atualização 1.09). Use o `eboot.bin` original: os já modificados para 60 FPS travam. Testado com o **CUSA03173**.
+3. **Gere o código nativo**, uma única vez. O app avisa com **Native code needed**; toque em **Build on this phone** ([detalhes](#código-nativo)).
+4. **Escolha o idioma** em Menu → **Game settings** → **Language** → Português, Brasil.
+
+O menu abre deslizando o dedo da borda esquerda ou com o botão Voltar.
+
+## Código nativo
+
+O código do jogo é traduzido para ARM64 uma vez, no seu celular, a partir dos seus próprios arquivos. O resultado pertence aos donos do jogo: não existe para baixar em lugar nenhum, nada é enviado para a internet e **você nunca deve compartilhá-lo**.
+
+| | |
+|---|---|
+| Tempo | 7 min 43 s no S25 Ultra |
+| Calor | O processador trabalha no máximo o tempo todo: tire a capa e não deixe o celular no colo |
+| Carregador | Deixe conectado |
+| Memória | O ideal é ter uns 4 GB livres; com menos de 1,5 GB não começa |
+| Espaço | Cerca de 1 GB enquanto trabalha e 130 MB no fim |
+
+Se a geração parar no meio, o app oferece **Continue the build** na próxima vez. Ele pede uma nova geração quando uma atualização muda essa parte ou quando você troca os arquivos do jogo. Os seus saves ficam.
+
+## O que o app tem
+
+- **Upscaling:** Snapdragon GSR 2 (padrão) ou FSR 3.1.
+- **Geração de quadros:** Bloodframe, de 2× a 4×.
+- **Qualquer formato de tela**, de 4:3 a 32:9, com saída de 360p até a resolução da sua tela.
+- **Velocidade real do jogo** até 20 FPS, sem câmera lenta.
+- **Controles:** na tela, controles físicos, troca de botões e vibração.
+- **Jogo online:** cooperação, PvP, notas e manchas de sangue pelo The Hunter's Dream ou pelo Seamless Hunt. Trapaças e pausa ficam desligadas no online.
+- **Hunter's Atlas:** mapa ao vivo em uma segunda tela ou como minimapa, com rotas.
+- **Mods** (.zip, .7z, .pkg), **trapaças**, pausa e cópia de segurança dos saves.
+
+## Ajustes
+
+- **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 12 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
+
+### Geração de quadros
+
+- **Lossless Scaling (LSFG 3.1)**, o padrão, usa o seu próprio `Lossless.dll`.
+- **MAKO-FG** (experimental) não precisa de arquivo nenhum.
+
+Recomendado: 2×, performance mode e FP16 ligados.
+
+### Drivers do chip gráfico
+
+No **Automatic**, o app escolhe o driver que vem dentro dele:
+
+| Chip gráfico | Driver |
+|---|---|
+| Adreno 8xx | Turnip Gen8 V37, de StevenMXZ |
+| Adreno 6xx / 7xx | Turnip Gen8 V41 Patched, de StevenMXZ |
+| Mali | Só para testes; o jogo ainda não roda |
+
+O driver de fábrica do celular ainda não roda o jogo (tela preta). Outros drivers podem ser baixados ou instalados pelo menu.
+
+## Problemas
+
+Menu → **Report a problem** salva um zip com os logs, sem saves e sem arquivos do jogo. Os problemas desta versão são nossos: não os envie ao projeto original.
+
+## Compilar
+
+Você também precisa do APK 2.5.2 do [projeto original](#créditos-e-licença), de onde vêm os arquivos do app que não mudaram:
+
+```bash
+git clone --recursive https://github.com/Thiago86/Great-One.git
+cd Great-One
+bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
+bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 13 out/Great-One.apk
+```
+
+O app é instalado ao lado do original, com ajustes e saves próprios.
+
+## Versões
+
+| Versão | Data | O que mudou |
+|---|---|---|
+| **12** | 25/12/2026 | Texturas ficam carregadas com pouca memória; limite de 24 FPS; menu sem o botão de doação; mais dados no registro de consumo |
+| **11** | 25/12/2026 | A tela amplia a imagem; marcadores de travamento desligados; menos memória parada; registro de consumo |
+| **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
+| **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
+
+As versões até a 12 usam a base 2.5.1 (branch `versao-12`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+
+## Créditos e licença
+
+Based on bbport by deadinside28 — https://github.com/deadinside28/bloodborne_pc
+
+Port para Android de onde esta versão partiu: [Bloodborne-Android](https://github.com/ducvd89/Bloodborne-Android), de ducvd89.
+
+Também usamos [shadPS4](https://github.com/shadps4-emu/shadPS4), [ARM_bloodborne_pc](https://github.com/MaSieS4Fun/ARM_bloodborne_pc), [FEX-Emu](https://github.com/FEX-Emu/FEX), [fexdroid](https://github.com/cobrabm12/fexdroid), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [mesa-unified](https://github.com/whitebelyash/mesa-unified), os [drivers Turnip de StevenMXZ](https://github.com/StevenMXZ/Adreno-Tools-Drivers), [panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android), [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) (Qualcomm), [FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), [Bloodframe](https://github.com/ducvd89/bloodframe), [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) de PancakeTAS e o [fork do GameNative](https://github.com/Ragnarok93/lsfg-vk-android), MAKO FG de Eugenio Segala ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), sem uso comercial), [GoldHEN cheats](https://github.com/GoldHEN/GoldHEN_Cheat_Repository), [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) de MikeTat1988, [BBSC](https://github.com/CLSAMG22/BBSC) e [droogie/bbhost](https://github.com/droogie/bbhost). Os servidores online são do [Seamless Hunt](https://seamlesshunt.com) e do [The Hunter's Dream](https://thehuntersdream.com), que não têm ligação com este app.
+
+Licença [GPL-3.0-or-later](LICENSE), com os [termos adicionais](ADDITIONAL_TERMS.md) do bbport (veja [NOTICE](NOTICE)); avisos de terceiros em [THIRD_PARTY_LICENSES.txt](tools/android/frontend/THIRD_PARTY_LICENSES.txt). Sem ligação com a Sony Interactive Entertainment, a FromSoftware, a Samsung, a Qualcomm, a Valve ou os desenvolvedores do Lossless Scaling.
