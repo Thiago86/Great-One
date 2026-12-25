@@ -167,20 +167,24 @@ final class SettingsDefaults {
     /** This fork (Great-One): the settings the game was played with on a Galaxy S25 Ultra (12 GB of RAM), written once over
      *  bbport.ini; the player may change any of them afterwards. Model detail stays the game's own (resetModelDetail): "Lowest"
      *  bent the scenery. The marker holds the revision and is written last. Revision 2: VSync off (a late frame must not wait for
-     *  the next refresh). Revision 4: the frame statistics and the GPU profile off, they cost CPU time (PowerLog stays). */
+     *  the next refresh). Revision 4: the frame statistics and the GPU profile off, they cost CPU time (PowerLog stays). Revision 5:
+     *  frame generation's flow scale from its default 0.75 to 0.60: at 1560x720 the motion is then searched at 936x432, the size the
+     *  game draws the scene in (918x424); above that there is no more detail to find, only more pixels. Another value is the player's own. */
     private static final String PROFILE_MARKER="nosso_performance";
     static void performanceProfile(File base) throws IOException {
         File marker=new File(base,PROFILE_MARKER), ini=new File(base,"bbport.ini");
         int done=revision(marker);
-        if (done>=4 || !ini.isFile()) return;
-        Map<String,String> profile=new LinkedHashMap<>();
+        if (done>=5 || !ini.isFile()) return;
+        Map<String,String> profile=new LinkedHashMap<>(), before=values(lines(ini));
         if (done<1) {
             profile.put("output_res","1560x720"); profile.put("preset","2"); profile.put("fps_limit","30");
             profile.put("texture_quality","auto"); profile.put("effect_motion_blur","0");
             profile.put("frame_generation","0"); profile.put("lsfg_multiplier","0");
         }
         if (done<2) profile.put("vsync","0");
-        profile.put("debug_frame_stats","0"); profile.put("debug_gpu_profile","0");
+        if (done<4) { profile.put("debug_frame_stats","0"); profile.put("debug_gpu_profile","0"); }
+        String flow=before.get("lsfg_flow_scale");
+        if (flow==null || flow.equals("0.75")) profile.put("lsfg_flow_scale","0.60");
         List<String> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
         for (String line:lines(ini)) {
             String key=keyOf(line);
@@ -189,7 +193,7 @@ final class SettingsDefaults {
         }
         for (Map.Entry<String,String> e:profile.entrySet()) if (!seen.contains(e.getKey())) out.add(e.getKey()+"="+e.getValue());
         write(ini,out);
-        List<String> mark=new ArrayList<>(); mark.add("4");
+        List<String> mark=new ArrayList<>(); mark.add("5");
         write(marker,mark);
         android.util.Log.i("Bloodborne","performance profile applied: "+profile);
     }

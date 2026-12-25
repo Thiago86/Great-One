@@ -35,6 +35,8 @@ constexpr u32 FormatRgba16f = 97; // VK_FORMAT_R16G16B16A16_SFLOAT
 // Set when LSFG 4.0 could not start: every later Lsfg of this run takes LSFG 3.1 at once. Only the
 // presenter's thread touches it.
 bool lsfg4_unavailable = false;
+// Great-One: set when RGBA8 images could not be shared: every later Lsfg of this run takes RGBA16F at once.
+bool images8_unavailable = false;
 
 std::string EnvString(const char* name) {
     const char* value = std::getenv(name);
@@ -316,8 +318,8 @@ std::string Lsfg::StartRuntime() {
     config.performance = settings.performance ? 1 : 0;
     config.fp16 = settings.fp16 ? 1 : 0;
     config.generation_count = static_cast<int32_t>(multiplier - 1);
-    // MAKO-FG takes SDR RGBA8 only; Lossless Scaling RGBA16F unless BB_LSFG_FORMAT=rgba8.
-    shared_format = mako || EnvString("BB_LSFG_FORMAT") == "rgba8" ? FormatRgba8 : FormatRgba16f;
+    // MAKO-FG takes SDR RGBA8 only; Lossless Scaling RGBA16F unless the setting (or BB_LSFG_FORMAT=rgba8) says so.
+    shared_format = mako || (settings.images8 && !images8_unavailable) ? FormatRgba8 : FormatRgba16f;
     config.shared_format = static_cast<int32_t>(shared_format);
     config.hdr = 0;
 
@@ -564,6 +566,24 @@ bool Lsfg::EnsureContext(u32 width, u32 height) {
                 return EnsureContext(width, height);
             }
         }
+    }
+    if (!ok && shared_format == FormatRgba8 && model != BbLsfgState::Model::Mako) {
+        // Great-One: the same once more with the images that always worked.
+        images8_unavailable = true;
+        std::printf("LSFG: no 8-bit images on this phone: RGBA16F until the game restarts (the setting is kept)\n");
+        DestroyContext(*next);
+        if (context) {
+            DestroyContext(*context);
+            context.reset();
+        }
+        batch_pending = -1;
+        api->shutdown();
+        api->started = false;
+        if (const std::string why = StartRuntime(); !why.empty()) {
+            std::printf("LSFG: could not start again: %s\n", why.c_str());
+            return false;
+        }
+        return EnsureContext(width, height);
     }
     if (!ok) {
         DestroyContext(*next);

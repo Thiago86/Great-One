@@ -12,9 +12,12 @@
 //                       LSFG 4.0 (the Lossless.dll of Lossless Scaling 3.3 or newer; performance is ignored);
 //                       mako: the experimental MAKO-FG backend of Bloodframe 2.0 (bbport/mako-fg/model,
 //                       downloaded by the app)
+//     images8=0         Great-One: 1: the frames go to Bloodframe and back as RGBA8 instead of RGBA16F (half the
+//                       memory traffic of the hand-over; the game's finished frames have 8 bits anyway)
 //
-// Without BB_LSFG_STATE_FILE (a harness, a desktop run) the same four settings come from the
-// environment once, at start: BB_LSFG_MULTIPLIER, BB_LSFG_FLOW_SCALE, BB_LSFG_PERFORMANCE, BB_LSFG_FP16, BB_LSFG_MODEL.
+// Without BB_LSFG_STATE_FILE (a harness, a desktop run) the same settings come from the
+// environment once, at start: BB_LSFG_MULTIPLIER, BB_LSFG_FLOW_SCALE, BB_LSFG_PERFORMANCE, BB_LSFG_FP16, BB_LSFG_MODEL,
+// BB_LSFG_FORMAT=rgba8.
 #pragma once
 #ifdef __ANDROID__
 #include <chrono>
@@ -38,13 +41,14 @@ struct State {
     float flow = 0.75f;
     bool performance = true;
     bool fp16 = true; ///< half precision wanted (Bloodframe falls back to full precision when it cannot)
+    bool images8 = false; ///< RGBA8 shared images (RGBA16F when the phone cannot share those)
 
     bool On() const {
         return multiplier >= 2;
     }
     bool operator==(const State& other) const {
         return multiplier == other.multiplier && flow == other.flow && performance == other.performance &&
-               fp16 == other.fp16 && model == other.model;
+               fp16 == other.fp16 && model == other.model && images8 == other.images8;
     }
 };
 

@@ -169,10 +169,11 @@ fp16=1; [ "$(setting lsfg_fp16)" = 0 ] && fp16=0
 # 2.0's experimental MAKO-FG backend, no Lossless.dll: the model files the app downloads into bbport/mako-fg,
 # MakoModel.java).
 case $(setting lsfg_model) in mako) lsfg_model=mako ;; lsfg4) lsfg_model=lsfg4 ;; *) lsfg_model=lsfg ;; esac
+images8=0; [ "$(setting lsfg_images8)" = 1 ] && images8=1 # the frames shared with Bloodframe: RGBA8 instead of RGBA16F
 unset BB_LSFG_MODEL
 export BB_LSFG_STATE_FILE="$base/lsfg.state"
-printf 'multiplier=%s\nflow=%s\nperformance=%s\nfp16=%s\nmodel=%s\n' "$lsfg_requested" "$flow" "$performance" "$fp16" \
-    "$lsfg_model" > "$BB_LSFG_STATE_FILE.tmp" && mv "$BB_LSFG_STATE_FILE.tmp" "$BB_LSFG_STATE_FILE"
+printf 'multiplier=%s\nflow=%s\nperformance=%s\nfp16=%s\nmodel=%s\nimages8=%s\n' "$lsfg_requested" "$flow" "$performance" "$fp16" \
+    "$lsfg_model" "$images8" > "$BB_LSFG_STATE_FILE.tmp" && mv "$BB_LSFG_STATE_FILE.tmp" "$BB_LSFG_STATE_FILE"
 if [ -n "$lsfg" ] && [ "$lsfg_model" = mako ]; then
     if [ ! -f "$base/mako-fg/model/weights.bin" ] && [ ! -f "${BB_MAKO_MODEL:-/nonexistent}/weights.bin" ]; then
         echo "MAKO-FG frame generation: no model ($base/mako-fg/model; the app's Bloodframe menu downloads it): off"
