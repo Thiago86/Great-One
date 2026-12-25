@@ -375,6 +375,11 @@ if [ -n "$gpu_driver" ]; then
             if [ -f "$files/drivers/$gpu_driver/$driver_lib" ]; then
                 export BB_VULKAN_DRIVER="$files/drivers/$gpu_driver/$driver_lib"
                 echo "GPU driver: $gpu_driver (installed from a zip)"
+                # Turnip watches this file for options: the GPU trial (gpu/shim/bbport_gpu_trial.h) turns its tiles off and on
+                # in it. In a folder of its own, where nothing else wakes the driver's watcher.
+                if [ -z "${TU_DEBUG:-}" ] && mkdir -p "$base/driver-options" 2>/dev/null && : > "$base/driver-options/turnip"; then
+                    export TU_DEBUG_FILE="$base/driver-options/turnip"
+                fi
             else
                 echo "GPU driver $gpu_driver has no library: system driver"
             fi ;;
@@ -429,6 +434,9 @@ else export BB_GPU_PROFILE=${BB_GPU_PROFILE:-sample}; fi # three samples of 3 s 
 if [ "$(setting cpu_ceiling)" = 0 ]; then export BB_CPU_CAP=0; fi
 # A steady 24 FPS while a hot phone cannot keep 30 (gpu/shim/bbport_pace.h): heat_pace, on by default.
 if [ "$(setting heat_pace)" = 0 ]; then export BB_HEAT_PACE=0; fi
+# Render passes that a copy would end stay whole, tried against the old way in the game (gpu/shim/bbport_gpu_trial.h):
+# whole_passes, on by default.
+if [ "$(setting whole_passes)" = 0 ]; then export BB_SPLIT_PASSES=0; fi
 echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, frame stats $dbg_stats, GPU profile $dbg_profile"
 # ---- Online play ----
 # The app (OnlineSettings.java, Menu -> Online) passes BB_ONLINE=1 and the chosen pool's variables in this process's environment

@@ -27,6 +27,7 @@
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "bbport_gpu_floor.h"
+#include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "bbport_threads.h"
 
@@ -186,8 +187,50 @@ struct PassSample {
     u64 begun = 0;  ///< render passes
     u64 cuts = 0;   ///< the same pass begun again after a cut of the command stream (MaybeSplit, a direct segment)
     u64 breaks = 0; ///< the same pass begun again after something ended it
+    u64 went_on = 0; ///< passes that did not end after their clear (GoesOnAfterClear)
+    u64 splits = 0;  ///< passes with a command buffer of their own (PrepareRendering)
+    u64 depth_use = 0; ///< begun for the same targets with the depth used another way (written or only tested)
+    u64 fewer = 0;     ///< begun for some of the last pass's targets, or for those and more
     std::unordered_map<void*, u64> callers; ///< what did
 } pass_sample;
+
+/// How a pass that follows another differs from it, for the sample.
+void NotePassChange(const RenderState& last, const RenderState& next) {
+    if (last.width != next.width || last.height != next.height) {
+        return;
+    }
+    u32 same = 0, other = 0, one_side = 0;
+    for (size_t i = 0; i < next.color_attachments.size(); ++i) {
+        const auto a = last.color_attachments[i].image_view, b = next.color_attachments[i].image_view;
+        if (a && b) {
+            ++(a == b ? same : other);
+        } else if (a || b) {
+            ++one_side;
+        }
+    }
+    if (same == 0 || other != 0) {
+        return;
+    }
+    if (one_side != 0) {
+        ++pass_sample.fewer;
+    } else if (std::memcmp(&last.depth_stencil_attachment, &next.depth_stencil_attachment, sizeof(RenderAttachment)) != 0) {
+        ++pass_sample.depth_use;
+    }
+}
+
+/// The attachments of a pass, whatever is cleared.
+u64 PassKey(const RenderState& state) {
+    u64 key = state.width | u64(state.height) << 16 | u64(state.num_color_attachments) << 32;
+    const auto mix = [&](const RenderAttachment& attachment) {
+        key = (key ^ reinterpret_cast<u64>(VkImageView(attachment.image_view))) * 0x9E3779B97F4A7C15ull;
+        key ^= key >> 29;
+    };
+    for (u32 i = 0; i < state.num_color_attachments; ++i) {
+        mix(state.color_attachments[i]);
+    }
+    mix(state.depth_stencil_attachment);
+    return key | 1;
+}
 
 bool PassBreakTrace() {
     static const bool trace = [] {
@@ -198,16 +241,74 @@ bool PassBreakTrace() {
 }
 } // namespace
 
+bool Scheduler::SplitPassesWanted() {
+    static const bool wanted = [] {
+        const char* env = std::getenv("BB_SPLIT_PASSES");
+        return !(env && env[0] == '0');
+    }();
+    return wanted;
+}
+
+bool Scheduler::GoesOnAfterClear(const RenderState& next) const {
+    // The first draw of a pass carries the clears, the second one the same attachments without them: another state,
+    // which stored and loaded everything between the two.
+    if (!pass_cleared) {
+        return false;
+    }
+    RenderState open = render_state;
+    for (auto& color : open.color_attachments) {
+        color.clear_value = {};
+        color.is_clear = 0;
+    }
+    auto& depth = open.depth_stencil_attachment;
+    depth.clear_value = {};
+    depth.depth_clear = false;
+    depth.stencil_clear = false;
+    return open == next;
+}
+
+void Scheduler::PrepareRendering(const RenderState& state) {
+    // Segments are left for what a submission needs besides (direct segments, a cut).
+    static constexpr u32 MaxSplits = 24;
+    if (split_next || !split_passes_on.load(std::memory_order_relaxed) || !async_submit || !IsRecordingDeferred() ||
+        carried_scope || splits >= MaxSplits || current_segment + 12 >= MaxSegments || !WillBeginRendering(state) ||
+        !split_passes.Wants(PassKey(state)) || !SplitPassesWanted()) {
+        return;
+    }
+    EndRendering();
+    HandOver(); // the commands so far: this segment's command buffer stays open
+    prepass_open = true;
+    prepass_segment = current_segment;
+    ++splits;
+    ++current_segment;
+    batch->segments[current_segment] = vk::CommandBuffer{};
+    segment_bytes = 0;
+    active_worker.store(current_segment % workers.size(), std::memory_order_relaxed);
+    // As after a cut (MaybeSplit): the draw records everything else it needs itself, after this.
+    dynamic_state.Invalidate();
+    split_next = true;
+}
+
 void Scheduler::BeginRendering(const RenderState& new_state) {
     if (is_rendering && render_state == new_state) {
+        return;
+    }
+    const auto* const sampler = GpuProfiler::Get();
+    const bool sample = sampler && sampler->Records(this);
+    if (is_rendering && GoesOnAfterClear(new_state)) {
+        render_state = new_state; // what a cut would go on with: attachments loaded
+        pass_cleared = false;
+        pass_sample.went_on += sample;
         return;
     }
     // bbport: a cut of the command stream (MaybeSplit) closed this render pass; it continues
     // in the next command buffer without clearing its attachments again.
     const bool resume = resume_rendering && !is_rendering && render_state == new_state;
     const bool again = !is_rendering && render_state == new_state && !resume && pass_end_caller;
-    if (const auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) [[unlikely]] {
+    if (sample) [[unlikely]] {
         ++pass_sample.begun;
+        pass_sample.splits += split_next;
+        NotePassChange(render_state, new_state);
         pass_sample.cuts += resume;
         if (again) {
             ++pass_sample.breaks;
@@ -223,6 +324,11 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     CarrySuspend(false);
     is_rendering = true;
     render_state = new_state;
+    pass_cleared = new_state.depth_stencil_attachment.depth_clear || new_state.depth_stencil_attachment.stencil_clear;
+    for (u32 i = 0; i < new_state.num_color_attachments; ++i) {
+        pass_cleared |= new_state.color_attachments[i].is_clear != 0;
+    }
+    pass_key = PassKey(new_state);
     // bbport: buffer copies of this pass's draws may go in front of it (TryHoist).
     OpenHoistWindow();
 
@@ -574,7 +680,9 @@ void Scheduler::PrintPassSample(u64 frames) {
                     static_cast<unsigned long>(reinterpret_cast<uintptr_t>(top[i].second) -
                                                reinterpret_cast<uintptr_t>(info.dli_fbase)));
     }
-    std::printf("\n");
+    std::printf("\nRender passes that follow one with the same targets: %.1f a frame with the depth used another way, %.1f with "
+                "fewer or more targets; %.1f went on after their clear, %.1f have a command buffer of their own\n",
+                pass_sample.depth_use / n, pass_sample.fewer / n, pass_sample.went_on / n, pass_sample.splits / n);
     pass_sample = {};
     PrintHoistStats(true);
 }
@@ -638,13 +746,57 @@ void Scheduler::NoteDrawRange(const void* buffer, u64 start, u64 end, bool write
     if (pass_overflow) {
         return;
     }
-    if (!(write ? pass_writes : pass_reads).Add(buffer, start, end)) {
+    if (!write) {
+        pass_reads.Add(buffer, start, end);
+    } else if (!pass_writes.Add(buffer, start, end)) {
         pass_overflow = true;
     }
 }
 
+void Scheduler::HandPrepass() {
+    if (prepass_chunk && !prepass_chunk->Empty()) {
+        prepass_full.push_back(std::move(prepass_chunk));
+        prepass_chunk.reset();
+    }
+    if (prepass_full.empty()) {
+        return;
+    }
+    Worker& worker = *workers[prepass_segment % workers.size()];
+    bool wake;
+    {
+        std::scoped_lock lk{recorder_mutex};
+        for (auto& chunk : prepass_full) {
+            chunk->segment = prepass_segment;
+            chunk->batch = batch;
+            worker.queue.push_back(std::move(chunk));
+            ++batch->handed[prepass_segment];
+        }
+        worker.queued.store(worker.queue.size(), std::memory_order_release);
+        wake = worker.sleeping;
+    }
+    prepass_full.clear();
+    if (wake) {
+        worker.cv.notify_one();
+    }
+}
+
+void Scheduler::EndPrepassSegment() {
+    split_next = false;
+    if (!prepass_open) {
+        return;
+    }
+    // Its recording thread ends the command buffer, as MaybeSplit does; without a command it was never begun.
+    if (batch->handed[prepass_segment] != 0 || !prepass_full.empty() || (prepass_chunk && !prepass_chunk->Empty())) {
+        RecordHoisted([](vk::CommandBuffer cmdbuf) { Check(cmdbuf.end()); });
+    }
+    HandPrepass();
+    prepass_open = false;
+}
+
 void Scheduler::OpenHoistWindow() {
+    const bool split = std::exchange(split_next, false);
     if (!IsRecordingDeferred() || carried_scope || !HoistEnabled()) {
+        EndPrepassSegment(); // room was made for a pass that cannot use it
         if (HoistTraceEnabled()) {
             TraceHoist(!IsRecordingDeferred() ? "not opened: not deferred"
                        : carried_scope        ? "not opened: carried scope (occlusion query)"
@@ -654,15 +806,17 @@ void Scheduler::OpenHoistWindow() {
     }
     // The pass starts at a chunk boundary: the commands of the draw so far (its state) stay in
     // front, the pass's own chunks follow, and the prepass goes between them.
-    if (!CurrentChunk().Empty()) {
+    // (Great-One: with a command buffer of its own nothing is held back and there is no such place.)
+    if (!split && !CurrentChunk().Empty()) {
         RetireChunk();
     }
     hoist_open = true;
+    prepass_copies = 0;
     hoist_split = full_chunks.size();
     hoist_bytes0 = segment_bytes;
     prepass_started = false;
     pass_global_read = pass_global_write = pass_overflow = false;
-    pass_reads.Clear();
+    pass_reads.Begin();
     pass_writes.Clear();
     prepass_reads.Clear();
     prepass_writes.Clear();
@@ -673,6 +827,7 @@ void Scheduler::OpenHoistWindow() {
 
 void Scheduler::CloseHoistWindow() {
     if (!hoist_open) {
+        EndPrepassSegment(); // the pass it was opened for did not begin
         return;
     }
     if (HoistTraceEnabled() && is_rendering) {
@@ -695,25 +850,31 @@ void Scheduler::CloseHoistWindow() {
                                                 AllAccess)](vk::CommandBuffer cmdbuf) {
             cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &barrier});
         });
-        prepass_full.push_back(std::move(prepass_chunk));
-        prepass_chunk.reset();
-        // In front of the pass's first chunk. HandOver counts them with the others (handed,
-        // after), so the recording threads see one run of chunks.
-        size_t bytes = 0;
-        for (const auto& chunk : prepass_full) {
-            bytes += chunk->Size();
+        if (!prepass_open) {
+            prepass_full.push_back(std::move(prepass_chunk));
+            prepass_chunk.reset();
+            // In front of the pass's first chunk. HandOver counts them with the others (handed,
+            // after), so the recording threads see one run of chunks.
+            size_t bytes = 0;
+            for (const auto& chunk : prepass_full) {
+                bytes += chunk->Size();
+            }
+            segment_bytes += bytes;
+            const auto at = full_chunks.begin() + std::min(hoist_split, full_chunks.size());
+            full_chunks.insert(at, std::make_move_iterator(prepass_full.begin()),
+                               std::make_move_iterator(prepass_full.end()));
+            prepass_full.clear();
         }
-        segment_bytes += bytes;
-        const auto at = full_chunks.begin() + std::min(hoist_split, full_chunks.size());
-        full_chunks.insert(at, std::make_move_iterator(prepass_full.begin()),
-                           std::make_move_iterator(prepass_full.end()));
-        prepass_full.clear();
         prepass_started = false;
         if (HoistStatsEnabled()) {
             hoist_windows_spliced.fetch_add(1, std::memory_order_relaxed);
         }
     }
-    pass_reads.Clear();
+    if (prepass_open) {
+        // Great-One: in the command buffer before the pass's own.
+        split_passes.Ended(pass_key, prepass_copies);
+        EndPrepassSegment();
+    }
     pass_writes.Clear();
     prepass_reads.Clear();
     prepass_writes.Clear();
@@ -733,6 +894,7 @@ bool Scheduler::TryHoist(std::span<const HoistAccess> reads, std::span<const Hoi
     }
     if (!hoist_open) {
         CountFallback(HoistWindowClosed);
+        split_passes.Missed(pass_key);
         return false;
     }
     ProducerScope producer{*this, "TryHoist"};
@@ -743,7 +905,8 @@ bool Scheduler::TryHoist(std::span<const HoistAccess> reads, std::span<const Hoi
     // The copy moves in front of the draws already in the pass: it must not change what they
     // read or write (its destination), nor read what they write (its source).
     for (const HoistAccess& write : writes) {
-        if (pass_global_read || pass_global_write ||
+        const u64 size = static_cast<const VideoCore::Buffer*>(write.buffer)->SizeBytes();
+        if (!pass_reads.Followed(write.buffer, size) || pass_global_read || pass_global_write ||
             pass_reads.Overlaps(write.buffer, write.start, write.end) ||
             pass_writes.Overlaps(write.buffer, write.start, write.end)) {
             CountFallback(HoistDstReadByPass);
@@ -788,6 +951,7 @@ bool Scheduler::TryHoist(std::span<const HoistAccess> reads, std::span<const Hoi
     for (const HoistAccess& write : writes) {
         prepass_writes.Add(write.buffer, write.start, write.end);
     }
+    ++prepass_copies;
     if (HoistStatsEnabled()) {
         hoisted_commands.fetch_add(1, std::memory_order_relaxed);
     }
@@ -1018,7 +1182,7 @@ void Scheduler::KickRecording(bool force) {
     // goes in front of the pass's first chunk, which must not have been handed over.
     // A pass that never ends nor is cut (one recording thread) hands over after a while: past
     // the length where MaybeSplit cuts.
-    if (!force && !release && hoist_open &&
+    if (!force && !release && hoist_open && !prepass_open &&
         segment_bytes - hoist_bytes0 + CurrentChunk().Size() < (HoistSplitMult() + 2) * split_bytes) {
         return;
     }
@@ -1040,6 +1204,9 @@ void Scheduler::MaybeSplit() {
     const size_t pass_mult = hoist_open ? HoistSplitMult() : 2;
     if (bytes < (is_rendering ? pass_mult * split_bytes : split_bytes)) {
         return;
+    }
+    if (prepass_open) {
+        CloseHoistWindow(); // Great-One: HandOver below would leave it open
     }
     if (is_rendering) {
         CarrySuspend(true);
@@ -1077,7 +1244,13 @@ void Scheduler::HandOver() {
     // bbport: whatever hands chunks over (a submission, a cut, a wait for the recording threads)
     // ends the hoist window first: the prepass joins the chunks handed over, in front of the
     // pass's.
-    CloseHoistWindow();
+    // Great-One: with a command buffer of its own the pass's window stays open: the copies so far go to
+    // the one before it, now, so that what is signalled below runs after they are recorded too.
+    if (prepass_open) {
+        HandPrepass();
+    } else {
+        CloseHoistWindow();
+    }
     held_signals = false; // the ordered chunks below carry them
     if (!record_chunk || !ordered_chunk) {
         // Left behind by another HandOver interrupted between handing a chunk over and
@@ -1128,6 +1301,8 @@ void Scheduler::HandOver() {
                 chunk->segment = current_segment;
                 chunk->batch = batch;
                 chunk->after = batch->handed[current_segment];
+                chunk->open_segment = prepass_open ? prepass_segment : ~0u;
+                chunk->open_after = prepass_open ? batch->handed[prepass_segment] : 0;
                 ordered_queue.push_back(std::move(chunk));
             };
             for (auto& chunk : ordered_full) {
@@ -1173,7 +1348,8 @@ bool Scheduler::OrderedReady() const {
     }
     const RecordChunk& next = *ordered_queue.front();
     for (u32 i = 0; i < next.segment; ++i) {
-        if (next.batch->recorded[i] != next.batch->handed[i]) {
+        const u32 needed = i == next.open_segment ? next.open_after : next.batch->handed[i];
+        if (next.batch->recorded[i] < needed) {
             return false;
         }
     }
@@ -1199,9 +1375,9 @@ void Scheduler::EnterDirectMode() {
         const char* env = std::getenv("BB_DIRECT_SEGMENT");
         return !(env && env[0] == '0');
     }();
+    CloseHoistWindow();
     if (own_segment && async_submit && current_segment + 2 < MaxSegments &&
         !BbToggle::Disabled(BbToggle::ThreadedRecording)) {
-        CloseHoistWindow();
         if (is_rendering) {
             CarrySuspend(true);
             Record([](vk::CommandBuffer cmdbuf) { cmdbuf.endRendering(); });
@@ -1699,6 +1875,8 @@ void Scheduler::SubmitAsync(SubmitInfo& info) {
         on_submit(info);
     }
     EndRendering();
+    CloseHoistWindow(); // Great-One: a command buffer left open for a pass that did not begin
+    splits = 0;
     CarrySuspend(false);
     if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) {
         profiler->Mark(0x5B317ull, [] { return std::string{"(between submissions: GPU idle)"}; });
