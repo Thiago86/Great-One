@@ -98,7 +98,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 - **Upscaling:** Snapdragon GSR 2 (default) or FSR 3.1.
 - **Frame generation:** Bloodframe, 2× to 4×.
 - **Any screen shape**, 4:3 to 32:9, with output from 360p to your screen's own resolution.
-- **Real game speed** down to 20 FPS, no slow motion.
+- **Real game speed** even when the FPS drops to 20, no slow motion.
 - **Controls:** on-screen, physical controllers, button remapping and vibration.
 - **Online play:** co-op, PvP, notes and bloodstains through The Hunter's Dream or Seamless Hunt. Cheats and pause are off online.
 - **Hunter's Atlas:** a live map on a second screen or as a mini map, with routes.
