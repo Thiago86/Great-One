@@ -15,6 +15,7 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "bbport_game_menu.h"
 #include "bbport_overlay.h"
+#include "bbport_pace.h"
 #include "bbport_timeline.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_frame_latency.h"
@@ -34,6 +35,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -42,6 +44,7 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+#include <pthread.h>
 #include <vk_mem_alloc.h>
 
 namespace Vulkan {
@@ -137,7 +140,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 #ifdef __ANDROID__
       // bbport: Lossless Scaling frame generation first: the multiplier that runs at start sets the
       // swapchain's buffer count and the app's presentation mode (the state file, bb_lsfg_state.h).
-      lsfg_requested{BbLsfgState::Initial()}, lsfg_watch{lsfg_requested},
+      lsfg_requested{BbLsfgState::Initial()}, lsfg_asked{lsfg_requested}, lsfg_watch{lsfg_requested},
       lsfg{Lsfg::Create(instance, lsfg_requested)},
       swapchain{instance, window, lsfg ? lsfg->Multiplier() : 0},
 #else
@@ -169,6 +172,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     }
 
 #ifdef __ANDROID__
+    BbPace::Running(lsfg ? lsfg->Multiplier() : 0);
     ApplyFramesCap();
 #endif
     fsr_settings.enable = EmulatorSettings.IsFsrEnabled();
@@ -753,7 +757,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             DebugState.IncFlipFrameNum();
             return;
         }
-        if (!lsfg) {
+        if (!lsfg && !lsfg_coming.valid()) {
             ApplyLsfgOutputMode(); // it failed and is off now: normal buffers and mode again
         }
     }
@@ -991,6 +995,17 @@ bool Presenter::SendToApp() {
 
 #ifdef __ANDROID__
 void Presenter::PollLsfgState() {
+    if (lsfg_coming.valid()) {
+        if (lsfg_coming.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return;
+        }
+        lsfg = lsfg_coming.get();
+        LsfgStateApplied();
+        if (!lsfg && lsfg_requested.multiplier != lsfg_asked.multiplier) {
+            LsfgFailedWhileHot();
+            return;
+        }
+    }
     // bbport: frame generation pauses while a movie plays (an AvPlayer started and active). With it the GPU
     // command thread is held at each flip until the paced hand-over has freed a frame (frames_cap): the GPU
     // stays busy for a display interval and a game submission waits for it (the submission lock, ~32 ms at x2
@@ -1012,13 +1027,17 @@ void Presenter::PollLsfgState() {
         }
         if (movie != lsfg_paused) {
             lsfg_paused = movie;
+            BbPace::PauseGeneration(movie);
             ApplyFramesCap();
             std::printf(movie ? "LSFG: paused while a movie plays\n" : "LSFG: resumed (the movie ended)\n");
             std::fflush(stdout);
         }
     }
-    BbLsfgState::State next;
-    if (!lsfg_watch.Poll(next)) {
+    const bool written = lsfg_watch.Poll(lsfg_asked);
+    // Great-One: what the player asked for, or three frames for one while the phone is hot (bbport_pace.h).
+    BbLsfgState::State next = lsfg_asked;
+    next.multiplier = BbPace::Multiplier(lsfg_asked.multiplier);
+    if (!written && next == lsfg_requested) {
         return;
     }
     // The same as before is nothing to do, unless it is on and not running: the file was written
@@ -1027,6 +1046,12 @@ void Presenter::PollLsfgState() {
         return;
     }
     ApplyLsfgState(next);
+}
+
+void Presenter::LsfgFailedWhileHot() {
+    // Great-One: it runs with the player's number: back to that, at the usual frame limit.
+    BbPace::GenerationFailed();
+    ApplyLsfgState(lsfg_asked);
 }
 
 void Presenter::ApplyLsfgState(const BbLsfgState::State& next) {
@@ -1039,9 +1064,32 @@ void Presenter::ApplyLsfgState(const BbLsfgState::State& next) {
     // one starts its runtime and makes its context with the next real frame (the first frames after
     // that only fill its history, as at start).
     lsfg.reset();
-    if (next.On()) {
-        lsfg = Lsfg::Create(instance, next);
+    if (!next.On()) {
+        LsfgStateApplied();
+        return;
     }
+    // Great-One: the runtime and its shaders took 0.4 to 0.9 s here on a Galaxy S25 Ultra, with the picture standing
+    // still. They are made on a thread of their own now, and the game's frames go out without generated ones until
+    // then, as while a movie plays: PollLsfgState takes the new one over.
+    BbPace::Running(0);
+    ApplyFramesCap();
+    try {
+        lsfg_coming = std::async(std::launch::async, [this, next, size = lsfg_size] {
+            pthread_setname_np(pthread_self(), "bb:LsfgStart");
+            std::unique_ptr<Lsfg> made = Lsfg::Create(instance, next);
+            if (made && size.width != 0 && !made->Prepare(size.width, size.height)) {
+                made.reset();
+            }
+            return made;
+        });
+    } catch (const std::system_error&) { // no thread to be had
+        lsfg = Lsfg::Create(instance, next);
+        LsfgStateApplied();
+    }
+}
+
+void Presenter::LsfgStateApplied() {
+    const BbLsfgState::State& next = lsfg_requested;
     // The swapchain follows what runs, not what was asked: the buffer count for the multiplier and
     // FIFO (frame generation needs every frame shown for a refresh) only while it is on.
     ApplyLsfgOutputMode();
@@ -1061,6 +1109,7 @@ void Presenter::ApplyLsfgOutputMode() {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
         swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0);
     }
+    BbPace::Running(lsfg ? lsfg->Multiplier() : 0);
     ApplyFramesCap();
 }
 
@@ -1074,6 +1123,7 @@ void Presenter::ApplyFramesCap() {
 
 bool Presenter::PresentWithLsfg(Frame* frame, u64 latency_id) {
     using Clock = std::chrono::steady_clock;
+    lsfg_size = vk::Extent2D{frame->width, frame->height};
     // The frame's own submission may go out from a recording thread: it must be queued before the
     // copy of the frame (on this queue) waits for it.
     if (frame->ready_semaphore == draw_scheduler.GetWorkSemaphore()->Handle()) {
@@ -1083,6 +1133,9 @@ bool Presenter::PresentWithLsfg(Frame* frame, u64 latency_id) {
                                              frame->ready_semaphore, frame->ready_tick, latency_id);
     if (generated < 0) {
         lsfg.reset(); // off for the rest of the run (said in the log): this frame goes the usual way
+        if (lsfg_requested.multiplier != lsfg_asked.multiplier) {
+            LsfgFailedWhileHot();
+        }
         return false;
     }
     // Every frame of the cycle is queued to the GPU at once, each into a buffer of its own: the

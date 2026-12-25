@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <mutex>
 
 #include "core/libraries/videoout/buffer.h"
@@ -147,7 +148,12 @@ private:
     /// Turns frame generation on, off or to other settings: a new Lsfg (the framegen's flow scale,
     /// model and generated-frame count are fixed when it starts), then the swapchain buffers and the
     /// app's presentation mode to match (ApplyLsfgOutputMode).
+    /// Great-One: made on a thread of its own (lsfg_coming); the game's frames go out alone meanwhile.
     void ApplyLsfgState(const BbLsfgState::State& next);
+    /// Great-One: the new state runs, or is off: the output follows.
+    void LsfgStateApplied();
+    /// Great-One: three frames for one could not be started: back to what the player asked for.
+    void LsfgFailedWhileHot();
     /// Tells the swapchain the multiplier that runs now (0: none): the buffer count and FIFO follow.
     void ApplyLsfgOutputMode();
     /// The game-frame bound (frames_cap) for what runs now.
@@ -182,9 +188,12 @@ private:
 #ifdef __ANDROID__
     // bbport: Lossless Scaling frame generation. Declared before the swapchain: the multiplier that
     // runs at start sets its first buffer count and presentation mode.
-    BbLsfgState::State lsfg_requested; ///< what the state file last asked for
+    BbLsfgState::State lsfg_requested; ///< what was last applied: lsfg_asked, or x3 while the phone is hot (Great-One)
+    BbLsfgState::State lsfg_asked;     ///< what the state file last asked for
     BbLsfgState::Watcher lsfg_watch;
     std::unique_ptr<Lsfg> lsfg; ///< null: off, or it could not start / failed
+    std::future<std::unique_ptr<Lsfg>> lsfg_coming; ///< Great-One: the next one, while it is being made
+    vk::Extent2D lsfg_size{};   ///< Great-One: of the frames that had generated ones last
     bool lsfg_paused = false; ///< bbport: frame generation paused while a movie plays (PollLsfgState)
     std::chrono::steady_clock::time_point lsfg_movie_seen{}; ///< when a movie last played (PollLsfgState)
 #endif

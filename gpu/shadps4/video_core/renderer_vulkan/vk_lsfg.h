@@ -91,6 +91,12 @@ public:
         return frames_cap;
     }
 
+    /// Great-One: makes the buffers and the shaders for frames of this size (half a second and more on a hot phone), so the
+    /// first ProcessFrame does not. Only before that one; any thread. False: it cannot be done.
+    bool Prepare(u32 width, u32 height) {
+        return EnsureContext(width, height);
+    }
+
     /// The next real frame: `image` (width x height, general layout) is complete when the timeline
     /// semaphore `ready` reaches `ready_tick`. Makes the generated frames and returns how many
     /// (0 for the first frames while the temporal history fills, else Multiplier() - 1), or -1 when

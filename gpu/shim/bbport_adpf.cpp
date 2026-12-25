@@ -319,6 +319,7 @@ void ThermalLoop(bool log) {
         // a call a second.
         const float headroom = s.api.thermal_headroom ? s.api.thermal_headroom(manager, 0) : NAN;
         BbGpuFloor::NoteThermal(status, headroom);
+        BbPace::NoteThermal(status, headroom); // Great-One
         if (log && status != last) {
             last = status;
             if (std::isfinite(headroom)) {
