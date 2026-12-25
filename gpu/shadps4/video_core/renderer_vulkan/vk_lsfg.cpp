@@ -33,7 +33,7 @@ constexpr u32 FormatRgba8 = 37;   // VK_FORMAT_R8G8B8A8_UNORM
 constexpr u32 FormatRgba16f = 97; // VK_FORMAT_R16G16B16A16_SFLOAT
 
 // Set when LSFG 4.0 could not start: every later Lsfg of this run takes LSFG 3.1 at once. Only the
-// presenter's thread touches it.
+// presenter's thread touches it, or the one that makes a new Lsfg for it (Presenter::ApplyLsfgState).
 bool lsfg4_unavailable = false;
 // Great-One: set when RGBA8 images could not be shared: every later Lsfg of this run takes RGBA16F at once.
 bool images8_unavailable = false;
@@ -527,7 +527,9 @@ bool Lsfg::EnsureContext(u32 width, u32 height) {
     }
     const auto start = std::chrono::steady_clock::now();
     // The game device may still read the old buffers.
-    static_cast<void>(instance.GetDevice().waitIdle());
+    if (context) {
+        static_cast<void>(instance.GetDevice().waitIdle());
+    }
     auto next = std::make_unique<Context>();
     next->width = width;
     next->height = height;

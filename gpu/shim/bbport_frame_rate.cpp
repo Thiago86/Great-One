@@ -35,6 +35,7 @@
 #include "bbport_cheats.h"
 #include "bbport_guest_code.h"
 #include "bbport_hook_sites.h"
+#include "bbport_pace.h"
 #include "bbport_patch_notes.h"
 #include "bbport_toggles.h"
 #include "../../src/guest_cpu.h"
@@ -104,7 +105,10 @@ bool effect_steps = true;
 /// length in the game's 30 FPS frames: up to 30 * longest_frame (1.5 with a 20 FPS bound).
 void PS4_SYSV_ABI FrameStep(u64 pacer) {
     const float measured = *reinterpret_cast<const float*>(pacer + 0x264);
-    float dt = std::clamp(std::isfinite(measured) ? measured : Frame30, live->shortest, longest_frame);
+    // On a hot phone the game makes 20 frames a second (bbport_pace.h). Every other one takes a little longer than 1/20 s:
+    // cut to that, they would add up to a slower game.
+    const float longest = BbPace::Low() ? std::max(longest_frame, 1.0f / 16) : longest_frame;
+    float dt = std::clamp(std::isfinite(measured) ? measured : Frame30, live->shortest, longest);
     // BB_FRAME_DT_SMOOTH=a (diagnostics, 0 < a < 1): the step follows the measured frame time by
     // that fraction a frame, so frame-to-frame jitter of the measurement does not reach the
     // simulation (time stays right on average).
@@ -116,7 +120,7 @@ void PS4_SYSV_ABI FrameStep(u64 pacer) {
     if (smooth > 0.0f) {
         static float smoothed = 0.0f;
         smoothed = smoothed > 0.0f ? smoothed + smooth * (dt - smoothed) : dt;
-        dt = std::clamp(smoothed, live->shortest, longest_frame);
+        dt = std::clamp(smoothed, live->shortest, longest);
     }
     const float frames = dt * 30.0f; // the frame's length in 30 FPS frames
     live->dt = dt;

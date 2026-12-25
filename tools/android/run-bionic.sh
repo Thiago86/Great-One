@@ -434,8 +434,8 @@ if [ "$(setting debug_gpu_profile)" = 1 ]; then export BB_GPU_PROFILE=1; dbg_pro
 else export BB_GPU_PROFILE=${BB_GPU_PROFILE:-sample}; fi # three samples of 3 s a session (vk_gpu_profiler.h)
 # The CPU's clock ceiling (gpu/shim/bbport_clock_cap.h): cpu_ceiling, on by default. Android 17 and newer.
 if [ "$(setting cpu_ceiling)" = 0 ]; then export BB_CPU_CAP=0; fi
-# A steady 24 FPS while a hot phone cannot keep 30 (gpu/shim/bbport_pace.h): heat_pace, on by default.
-if [ "$(setting heat_pace)" = 0 ]; then export BB_HEAT_PACE=0; fi
+# 60 on the screen from 20 real frames while the phone is hot (gpu/shim/bbport_pace.h): heat_mode, on by default.
+if [ "$(setting heat_mode)" = 0 ]; then export BB_HEAT_MODE=0; fi
 # Render passes that a copy would end stay whole, tried against the old way in the game (gpu/shim/bbport_gpu_trial.h):
 # whole_passes, on by default.
 if [ "$(setting whole_passes)" = 0 ]; then export BB_SPLIT_PASSES=0; fi
