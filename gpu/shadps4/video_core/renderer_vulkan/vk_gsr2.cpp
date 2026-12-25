@@ -10,7 +10,9 @@
 #include <utility>
 
 #include "video_core/host_shaders/gsr2_convert_comp.h"
+#include "video_core/host_shaders/gsr2_sharpen_comp.h"
 #include "video_core/host_shaders/gsr2_upscale_comp.h"
+#include "video_core/host_shaders/gsr2_upscale_history_comp.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -37,6 +39,14 @@ struct Params {
 };
 static_assert(sizeof(Params) == 64);
 
+/// gsr2_sharpen.comp's.
+struct DisplayParams {
+    s32 size[2];
+    float strength;
+    u32 srgb;
+};
+static_assert(sizeof(DisplayParams) == 16);
+
 constexpr u32 kSlices = 4;     ///< profile results are read this many frames later
 constexpr u32 kQueries = 3;    ///< start, after convert, after upscale
 
@@ -47,9 +57,10 @@ struct GsrUpscaler::Impl {
     Scheduler& scheduler;
     vk::Device device;
 
-    vk::UniqueDescriptorSetLayout convert_layout, upscale_layout;
-    vk::UniquePipelineLayout convert_pipeline_layout, upscale_pipeline_layout;
+    vk::UniqueDescriptorSetLayout convert_layout, upscale_layout, display_layout;
+    vk::UniquePipelineLayout convert_pipeline_layout, upscale_pipeline_layout, display_pipeline_layout;
     vk::UniquePipeline convert_pipeline, upscale_pipeline;
+    vk::UniquePipeline upscale_history_pipeline, display_pipeline; ///< Frame::display
     vk::UniqueSampler nearest, linear;
     bool pipelines_ok = false;
     bool pipelines_failed = false;
@@ -109,7 +120,8 @@ struct GsrUpscaler::Impl {
         if (pipelines_failed) {
             return false;
         }
-        const auto make_layout = [&](u32 samplers, u32 storages, vk::UniqueDescriptorSetLayout& layout,
+        const auto make_layout = [&](u32 samplers, u32 storages, u32 push_size,
+                                     vk::UniqueDescriptorSetLayout& layout,
                                      vk::UniquePipelineLayout& pipeline_layout) {
             std::array<vk::DescriptorSetLayoutBinding, 5> bindings{};
             for (u32 i = 0; i < samplers + storages; ++i) {
@@ -125,7 +137,7 @@ struct GsrUpscaler::Impl {
                 .bindingCount = samplers + storages,
                 .pBindings = bindings.data(),
             }));
-            const vk::PushConstantRange push{vk::ShaderStageFlagBits::eCompute, 0, sizeof(Params)};
+            const vk::PushConstantRange push{vk::ShaderStageFlagBits::eCompute, 0, push_size};
             pipeline_layout = Check(device.createPipelineLayoutUnique({
                 .setLayoutCount = 1,
                 .pSetLayouts = &*layout,
@@ -133,8 +145,9 @@ struct GsrUpscaler::Impl {
                 .pPushConstantRanges = &push,
             }));
         };
-        make_layout(3, 2, convert_layout, convert_pipeline_layout);
-        make_layout(3, 2, upscale_layout, upscale_pipeline_layout);
+        make_layout(3, 2, sizeof(Params), convert_layout, convert_pipeline_layout);
+        make_layout(3, 2, sizeof(Params), upscale_layout, upscale_pipeline_layout);
+        make_layout(1, 1, sizeof(DisplayParams), display_layout, display_pipeline_layout);
         const auto sampler = [&](vk::Filter filter) {
             return Check(device.createSamplerUnique({
                 .magFilter = filter, .minFilter = filter,
@@ -154,6 +167,8 @@ struct GsrUpscaler::Impl {
         };
         convert_pipeline = compute(GSR2_CONVERT_COMP, *convert_pipeline_layout);
         upscale_pipeline = compute(GSR2_UPSCALE_COMP, *upscale_pipeline_layout);
+        upscale_history_pipeline = compute(GSR2_UPSCALE_HISTORY_COMP, *upscale_pipeline_layout);
+        display_pipeline = compute(GSR2_SHARPEN_COMP, *display_pipeline_layout);
         if (profile) {
             pool = Check(device.createQueryPoolUnique({.queryType = vk::QueryType::eTimestamp,
                                                        .queryCount = kSlices * kQueries}));
@@ -388,20 +403,42 @@ struct GsrUpscaler::Impl {
             .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
         };
         cmd.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &converted});
+        const bool to_display = bool(frame.display);
         {
             const std::array<vk::DescriptorImageInfo, 5> infos{
                 image(*linear, *history_view[previous]), image(*linear, *mdc_view),
-                image(*nearest, *ycocg_view), image({}, frame.output),
-                image({}, *history_view[current])};
+                image(*nearest, *ycocg_view), image({}, *history_view[current]),
+                image({}, frame.output)};
+            // (The history-only variant has no output image, the last one.)
             const std::array<vk::WriteDescriptorSet, 5> writes{
                 write(0, sampled, &infos[0]), write(1, sampled, &infos[1]),
-                write(2, sampled, &infos[2]), write(3, storage, &infos[3]),
-                write(4, storage, &infos[4])};
-            cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *upscale_pipeline);
+                write(2, sampled, &infos[2]), write(4, storage, &infos[3]),
+                write(3, storage, &infos[4])};
+            cmd.bindPipeline(vk::PipelineBindPoint::eCompute,
+                             to_display ? *upscale_history_pipeline : *upscale_pipeline);
             cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *upscale_pipeline_layout, 0,
-                                     writes);
+                                     u32(writes.size()) - (to_display ? 1 : 0), writes.data());
             cmd.pushConstants(*upscale_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
                               sizeof(params), &params);
+            cmd.dispatch((frame.output_width + 7) / 8, (frame.output_height + 7) / 8, 1);
+        }
+        if (to_display) {
+            // The frame from the history just written: the same access change as after the first pass.
+            cmd.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &converted});
+            const std::array<vk::DescriptorImageInfo, 2> infos{
+                image(*nearest, *history_view[current]), image({}, frame.display)};
+            const std::array<vk::WriteDescriptorSet, 2> writes{write(0, sampled, &infos[0]),
+                                                               write(1, storage, &infos[1])};
+            const DisplayParams display{
+                .size = {s32(frame.output_width), s32(frame.output_height)},
+                .strength = frame.sharpness,
+                .srgb = frame.srgb ? 1u : 0u,
+            };
+            cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *display_pipeline);
+            cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *display_pipeline_layout, 0,
+                                     writes);
+            cmd.pushConstants(*display_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
+                              sizeof(display), &display);
             cmd.dispatch((frame.output_width + 7) / 8, (frame.output_height + 7) / 8, 1);
         }
         if (profile) {

@@ -40,7 +40,9 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(binding = 0) uniform sampler2D PrevHistoryOutput;
 layout(binding = 1) uniform sampler2D MotionDepthClipAlphaBuffer;
 layout(binding = 2) uniform usampler2D YCoCgColor;
+#ifndef HISTORY_ONLY // Great-One: gsr2_sharpen.comp makes the frame from the history (display-referred color only)
 layout(binding = 3, rgba16f) uniform writeonly image2D SceneColorOutput;
+#endif
 layout(binding = 4, rgba16f) uniform writeonly image2D HistoryOutput;
 
 layout(push_constant) uniform Params
@@ -340,6 +342,7 @@ void main()
     
     imageStore(HistoryOutput, ivec2(gl_GlobalInvocationID.xy), vec4(Upsampledcw.xyz, Wfactor));
 
+#ifndef HISTORY_ONLY
     ////ycocg to rgb
     float x_z = Upsampledcw.x - Upsampledcw.z;
     Upsampledcw.xyz = vec3(
@@ -354,5 +357,6 @@ void main()
     if (ColorMax > 4000.0f) scale = ColorMax;
     Upsampledcw.xyz = Upsampledcw.xyz * scale;
     imageStore(SceneColorOutput, ivec2(gl_GlobalInvocationID.xy), vec4(Upsampledcw.xyz, 1.0));
+#endif
 
 }

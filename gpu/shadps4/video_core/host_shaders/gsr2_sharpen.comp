@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Great-One: GSR 2's frame straight into the 8-bit image the UI is drawn on.
+//
+// gsr2_upscale.comp wrote every output pixel twice: the next frame's history (tonemapped YCoCg, RGBA16F) and the
+// frame's color (RGBA16F). The sharpening then blitted that color into an RGBA32F image, read it back, wrote RGBA16F
+// again, and one more blit made 8 bits of it: 44 bytes written for every pixel of the output, every frame. Here the
+// upscale pass (HISTORY_ONLY) writes the history alone and this pass makes the frame from it: the same decoding, the
+// same RCAS (taa_sharpen.comp), 4 bytes written a pixel.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D HistoryColor; ///< written by this frame's upscale pass
+layout(binding = 1, rgba8) uniform writeonly image2D FrameOutput;
+layout(push_constant) uniform Params {
+    ivec2 size;
+    float strength; ///< 0..2, as in taa_sharpen.comp; 0: the color as it is
+    uint srgb;      ///< 1: the frame is linear light, the image's own format sRGB (the blit encoded it)
+};
+#define A_GPU 1
+#define A_GLSL 1
+#include "fsr/ffx_a.h"
+#define FSR_RCAS_F 1
+#define FSR_RCAS_DENOISE 1
+
+vec3 center, left, right, top, bottom;
+float color_scale;
+
+// The end of gsr2_upscale.comp: tonemapped YCoCg to RGB, then the tonemapping undone.
+vec3 loadColor(ivec2 p) {
+    vec3 c = texelFetch(HistoryColor, clamp(p, ivec2(0), size - 1), 0).xyz;
+    float x_z = c.x - c.z;
+    vec3 rgb = clamp(vec3(x_z + c.y, c.x + c.z, x_z - c.y), vec3(0.0), vec3(1.0));
+    return rgb * (1.0 / ((1.0 + 600.0 / 65504.0) - max(rgb.r, max(rgb.g, rgb.b))));
+}
+
+// RCAS runs at (1,1) of the cross loaded in main(): its positions are constants, so every texel is read once.
+AF4 FsrRcasLoadF(ASU2 p) {
+    vec3 c = p == ASU2(1) ? center : p.x == 0 ? left : p.x == 2 ? right : p.y == 0 ? top : bottom;
+    return vec4(c / color_scale, 1);
+}
+void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+#include "fsr/ffx_fsr1.h"
+
+vec3 encode(vec3 c) {
+    c = clamp(c, vec3(0.0), vec3(1.0));
+    return srgb == 0u ? c : mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    float amount = clamp(strength, 0.0, 2.0);
+    center = loadColor(p);
+    if (amount == 0.0) {
+        imageStore(FrameOutput, p, vec4(encode(center), 1));
+        return;
+    }
+    // From here on taa_sharpen.comp: a shared local scale (the color can pass 1), flat areas left alone.
+    left = loadColor(p + ivec2(-1, 0));
+    right = loadColor(p + ivec2(1, 0));
+    top = loadColor(p + ivec2(0, -1));
+    bottom = loadColor(p + ivec2(0, 1));
+    vec3 peak = max(center, max(max(left, right), max(top, bottom)));
+    color_scale = max(1.0, max(peak.r, max(peak.g, peak.b)));
+    vec3 low = min(center, min(min(left, right), min(top, bottom)));
+    if (all(lessThanEqual(peak - low, vec3(1e-6 * color_scale)))) {
+        imageStore(FrameOutput, p, vec4(encode(center), 1));
+        return;
+    }
+    uvec4 constants = uvec4(floatBitsToUint(exp2(-2.0 * (1.0 - min(amount, 1.0)))), 0, 0, 0);
+    vec3 sharpened;
+    FsrRcasF(sharpened.r, sharpened.g, sharpened.b, uvec2(1), constants);
+    imageStore(FrameOutput, p, vec4(encode(clamp(mix(center, sharpened * color_scale, amount),
+                                                 vec3(0), vec3(color_scale))), 1));
+}

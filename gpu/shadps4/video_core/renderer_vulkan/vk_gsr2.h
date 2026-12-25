@@ -32,6 +32,12 @@ public:
         std::array<float, 2> jitter; ///< FSR's convention: pixels, the projection's shift
         float vertical_fov;          ///< radians
         bool camera_still, reset;
+        /// Great-One: set for a display-referred frame, `output` is then not used: the 8-bit image (R8G8B8A8 UNORM
+        /// view, General layout) the finished frame goes into, sharpened (0..2, 0: not) and, with `srgb`, encoded
+        /// (gsr2_sharpen.comp). One pass instead of the sharpening's two copies and the blit to 8 bits.
+        vk::ImageView display{};
+        float sharpness = 0.0f;
+        bool srgb = false;
     };
 
     /// Records both passes into `frame.cmdbuf`; the output stays in General. False when the

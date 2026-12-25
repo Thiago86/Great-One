@@ -882,6 +882,18 @@ void TemporalUpscaler::RecordTaa(vk::CommandBuffer cmdbuf, vk::ImageView color,
     taa_next = 1 - taa_next;
 }
 
+vk::ImageView TemporalUpscaler::UiStorageView() {
+    if (!ui_storage_view) {
+        // The UI image's own format may be sRGB; FSR 3 writes it through a UNORM view too.
+        ui_storage_view = Check(instance.GetDevice().createImageViewUnique({
+            .image = vk::Image(ui_image), .viewType = vk::ImageViewType::e2D,
+            .format = vk::Format::eR8G8B8A8Unorm,
+            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        }));
+    }
+    return *ui_storage_view;
+}
+
 void TemporalUpscaler::ExtraSharpen(vk::Image target, bool ldr, u32 w, u32 h) {
     const auto& settings = BbSettings::Get();
     // FSR's own RCAS covers 0..1; GSR 2 has no sharpening of its own: this pass does all of it.
@@ -917,18 +929,7 @@ void TemporalUpscaler::ExtraSharpen(vk::Image target, bool ldr, u32 w, u32 h) {
         extra_sharpen_width = w;
         extra_sharpen_height = h;
     }
-    vk::ImageView target_view = *output_view;
-    if (ldr) {
-        if (!ui_storage_view) {
-            // The UI image's own format may be sRGB; FSR 3 writes it through a UNORM view too.
-            ui_storage_view = Check(device.createImageViewUnique({
-                .image = target, .viewType = vk::ImageViewType::e2D,
-                .format = vk::Format::eR8G8B8A8Unorm,
-                .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
-            }));
-        }
-        target_view = *ui_storage_view;
-    }
+    const vk::ImageView target_view = ldr ? UiStorageView() : *output_view;
     // bbport: the commands are recorded through the scheduler (a recording thread for FSR 3).
     scheduler.RecordCrumb({.name = "TAA extra sharpen"}, [target, copy = vk::Image(extra_sharpen_image),
                       copy_view = *extra_sharpen_view, target_view, extra, w, h,
@@ -1663,9 +1664,12 @@ void TemporalUpscaler::PrepareUiDepth(VideoCore::ImageId depth_id) {
                 vk::Offset3D{s32(ui_width), s32(ui_height), 1}},
         };
     }
+    // Great-One: the blit writes the whole depth: only the stencil, which it does not write, needs the clear then.
+    const vk::ImageSubresourceRange cleared{
+        source ? aspect & vk::ImageAspectFlagBits::eStencil : aspect, 0, 1, 0, 1};
     // bbport: recorded on the recording thread (direct recording here waited for it to finish
     // everything queued, every frame).
-    scheduler.Record([depth = vk::Image(ui_depth_image), range, source,
+    scheduler.Record([depth = vk::Image(ui_depth_image), range, cleared, source,
                       region](vk::CommandBuffer cmd) {
         vk::ImageMemoryBarrier2 barrier{
             .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
@@ -1677,8 +1681,10 @@ void TemporalUpscaler::PrepareUiDepth(VideoCore::ImageId depth_id) {
             .image = depth, .subresourceRange = range,
         };
         cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
-        cmd.clearDepthStencilImage(depth, vk::ImageLayout::eTransferDstOptimal,
-                                   {.depth = 1.0f, .stencil = 0}, range);
+        if (cleared.aspectMask) {
+            cmd.clearDepthStencilImage(depth, vk::ImageLayout::eTransferDstOptimal,
+                                       {.depth = 1.0f, .stencil = 0}, cleared);
+        }
         if (source) {
             barrier.srcStageMask = vk::PipelineStageFlagBits2::eTransfer;
             barrier.srcAccessMask = vk::AccessFlagBits2::eTransferWrite;
@@ -1890,9 +1896,19 @@ void TemporalUpscaler::RunScaled() {
     if (UseExternalUpscaler() || UseDlss() || UseGsr2() ||
         BbSettings::Get().upscaler == BbSettings::UpscalerTaa) {
         const auto cmdbuf = scheduler.CommandBuffer(); // after the commands recorded above
-        barrier(vk::Image(output_image), vk::ImageAspectFlagBits::eColor,
-                vk::ImageLayout::eUndefined, all, vk::AccessFlagBits2::eNone,
-                vk::ImageLayout::eGeneral, all, rw);
+        // Great-One: GSR 2 writes the UI image itself, sharpened (gsr2_sharpen.comp), instead of the output image,
+        // the sharpening's copy of it, the output image again and a blit. BB_GSR2_DIRECT=0: those.
+        static const bool gsr2_direct = [] {
+            const char* env = std::getenv("BB_GSR2_DIRECT");
+            return !env || env[0] != '0';
+        }();
+        const bool direct = gsr2_direct && UseGsr2() &&
+                            (ui_format == vk::Format::eR8G8B8A8Unorm || ui_format == vk::Format::eR8G8B8A8Srgb);
+        if (!direct) {
+            barrier(vk::Image(output_image), vk::ImageAspectFlagBits::eColor,
+                    vk::ImageLayout::eUndefined, all, vk::AccessFlagBits2::eNone,
+                    vk::ImageLayout::eGeneral, all, rw);
+        }
         bool ok4 = true;
         if (BbSettings::Get().upscaler == BbSettings::UpscalerTaa) {
             RecordTaa(cmdbuf, color_view, depth_view);
@@ -1900,7 +1916,7 @@ void TemporalUpscaler::RunScaled() {
             // The game's tonemapped frame as it is, like FSR 3.1 gets it (GSR 2 is made for
             // display-referred color too); the blit below writes it to the UI image.
             fsr4_linear_frame = false;
-            ok4 = RecordGsr2(cmdbuf, color_view, depth_view, w, h, ow, oh);
+            ok4 = RecordGsr2(cmdbuf, color_view, depth_view, w, h, ow, oh, direct);
         } else if (UseDlss()) {
             fsr4_linear_frame = false;
             ok4 = RecordDlss(cmdbuf,
@@ -2007,7 +2023,21 @@ void TemporalUpscaler::RunScaled() {
                 RecordFsr4Reactive(cmdbuf, color_view, w, h, ow, oh);
             }
         }
-        if (ok4) {
+        if (ok4 && direct) {
+            barrier(vk::Image(ui_image), vk::ImageAspectFlagBits::eColor,
+                    vk::ImageLayout::eGeneral, vk::PipelineStageFlagBits2::eComputeShader,
+                    vk::AccessFlagBits2::eShaderWrite, vk::ImageLayout::eGeneral,
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput, color_access);
+            reset = false;
+            dispatched_last_frame = true;
+            if (const int dump = DumpFrame(); dump >= 0) {
+                camera_motion.PrintState(dump);
+                DumpImages(instance, scheduler, cmdbuf, dump,
+                           {{color_image, source_width, source_height, 4, "input", "rgba"},
+                            {vk::Image(motion_image), w, h, 4, "motion", "rg16f"},
+                            {vk::Image(ui_image), ow, oh, 4, "output", "rgba"}});
+            }
+        } else if (ok4) {
             if (BbSettings::Get().upscaler != BbSettings::UpscalerTaa) {
                 ExtraSharpen(vk::Image(output_image), false, ow, oh);
             }
@@ -2381,12 +2411,13 @@ bool TemporalUpscaler::UseGsr2() const {
 }
 
 bool TemporalUpscaler::RecordGsr2(vk::CommandBuffer cmdbuf, vk::ImageView color, vk::ImageView depth,
-                                  u32 w, u32 h, u32 ow, u32 oh) {
+                                  u32 w, u32 h, u32 ow, u32 oh, bool to_ui) {
     if (!gsr2) {
         gsr2 = std::make_unique<GsrUpscaler>(instance, scheduler);
     }
     // Same jitter convention as FSR 3; toggle 1 << 26 flips it for tests.
     const float sign = BbToggle::Disabled(1u << 26) ? -1.0f : 1.0f;
+    const auto& settings = BbSettings::Get();
     const bool ok = gsr2->Record({
         .cmdbuf = cmdbuf,
         .color = color,
@@ -2401,6 +2432,9 @@ bool TemporalUpscaler::RecordGsr2(vk::CommandBuffer cmdbuf, vk::ImageView color,
         .vertical_fov = camera_motion.VerticalFov(),
         .camera_still = camera_motion.CameraStill(),
         .reset = reset,
+        .display = to_ui ? UiStorageView() : vk::ImageView{},
+        .sharpness = settings.sharpen ? std::clamp(settings.sharpness.load(), 0.0f, 2.0f) : 0.0f,
+        .srgb = ui_format == vk::Format::eR8G8B8A8Srgb,
     });
     if (!ok) {
         std::printf("Upscaler: GSR 2 failed; falling back to FSR 3.1\n");

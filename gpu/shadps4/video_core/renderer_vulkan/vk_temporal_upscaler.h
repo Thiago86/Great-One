@@ -198,9 +198,12 @@ private:
                     u32 w, u32 h, u32 ow, u32 oh, float frame_ms);
     /// bbport: Snapdragon GSR 2 selected and not failed (vk_gsr2).
     [[nodiscard]] bool UseGsr2() const;
-    /// Records GSR 2 into output_image (General); false (and FSR 3.1 takes over) if it cannot run.
+    /// Records GSR 2 into output_image (General), or, with `to_ui`, sharpened into the UI image (General); false
+    /// (and FSR 3.1 takes over) if it cannot run.
     bool RecordGsr2(vk::CommandBuffer cmdbuf, vk::ImageView color, vk::ImageView depth, u32 w, u32 h,
-                    u32 ow, u32 oh);
+                    u32 ow, u32 oh, bool to_ui = false);
+    /// The UI image as R8G8B8A8 UNORM storage, whatever its own format.
+    vk::ImageView UiStorageView();
     void RecordTaa(vk::CommandBuffer cmdbuf, vk::ImageView color, vk::ImageView depth);
     /// Sharpness above 1 for FSR 3/4 (their RCAS stops at 1; for GSR 2, which has none, all of it): one more RCAS pass over the target
     /// (output_image, or the 8-bit UI image with ldr) in General layout after the upscaler.
