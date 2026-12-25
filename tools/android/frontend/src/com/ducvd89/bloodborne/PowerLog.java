@@ -31,6 +31,8 @@ final class PowerLog {
     private static final int SAMPLES=6; // a line every 30 s
     private static final int TOP=8;
     private static final String CPU="/sys/devices/system/cpu", KGSL="/sys/class/kgsl/kgsl-3d0/";
+    private static final String[] GPU_FILES={KGSL+"gpuclk",KGSL+"clock_mhz",KGSL+"devfreq/cur_freq","/sys/kernel/gpu/gpu_clock",
+        KGSL+"max_gpuclk",KGSL+"max_clock_mhz",KGSL+"thermal_pwrlevel",KGSL+"num_pwrlevels",KGSL+"temp",KGSL+"gpu_busy_percentage"};
 
     private final Activity activity;
     private final int pid;
@@ -194,6 +196,15 @@ final class PowerLog {
         String sustained="unknown";
         try { sustained=pm!=null && pm.isSustainedPerformanceModeSupported() ? "yes" : "no"; } catch (RuntimeException ignored) {}
         sink.line("Power log: "+cores+" cores ("+classes+"); sustained performance mode offered: "+sustained);
+        // Where this phone shows its GPU's clock: the file differs, and most are closed to apps.
+        StringBuilder open=new StringBuilder(); File gpuClockFile=null;
+        for (String name:GPU_FILES) {
+            long value=number(new File(name),buffer);
+            if (value<0) continue;
+            open.append(open.length()==0 ? "" : ", ").append(name.substring(name.lastIndexOf('/')+1)).append(' ').append(value);
+            if (gpuClockFile==null && name.matches(".*(gpuclk|clock_mhz|cur_freq|gpu_clock)")) gpuClockFile=new File(name);
+        }
+        sink.line("Power log: GPU files an app can read here: "+(open.length()==0 ? "none" : open));
 
         Cpu cpu=new Cpu();
         double watts=0, amps=0, volts=0, seconds=0, gpu=0, gpuClock=0;
@@ -216,9 +227,9 @@ final class PowerLog {
             if (now.isEmpty()) return; // the game ended
             cpu.add(now,fastest);
             for (int i=0;i<clock.length;++i) clock[i]+=Math.max(0,number(clocks.get(i),buffer))/1e6;
-            long busy=number(new File(KGSL+"gpu_busy_percentage"),buffer), hertz=number(new File(KGSL+"gpuclk"),buffer);
+            long busy=number(new File(KGSL+"gpu_busy_percentage"),buffer), hertz=gpuClockFile==null ? -1 : number(gpuClockFile,buffer);
             if (busy>=0) { gpu+=busy; ++gpus; }
-            if (hertz>0) { gpuClock+=hertz/1e6; ++gpuClocks; }
+            if (hertz>0) { gpuClock+=hertz>=1000000 ? hertz/1e6 : hertz; ++gpuClocks; } // Hz, or MHz already
             int rate=refreshRate();
             if (rate>0) rates.add(rate);
             Intent battery=null;

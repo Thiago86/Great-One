@@ -5487,6 +5487,7 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
 }
 
 void Rasterizer::NoteFrameStart() {
+    GpuProfiler::NoteFrame();
     if (auto* profiler = GpuProfiler::Get()) {
         profiler->BeginFrame();
     }

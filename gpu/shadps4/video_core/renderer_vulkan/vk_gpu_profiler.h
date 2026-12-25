@@ -3,10 +3,13 @@
 // written where each of them starts (and at the frame end); the time to the next timestamp is
 // charged to its label, barriers and copies recorded in between included. Results are read four
 // frames later and printed every 5 s: GPU ms per frame by label.
+// Great-One: BB_GPU_PROFILE=sample does it for 3 s only, 2, 7 and 12 minutes into the game: enough to
+// see in any log what the GPU's time goes to, cool and hot, at no cost the rest of the time.
 
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -23,10 +26,12 @@ class Scheduler;
 
 class GpuProfiler {
 public:
-    /// The profiler when BB_GPU_PROFILE=1, else null.
+    /// The profiler while it records (BB_GPU_PROFILE=1: always), else null.
     static GpuProfiler* Get() noexcept {
-        return instance_ptr;
+        return active_ptr.load(std::memory_order_relaxed);
     }
+    /// At the start of each frame, before BeginFrame: opens the next sample (BB_GPU_PROFILE=sample).
+    static void NoteFrame();
     static void Init(const Instance& instance, Scheduler& scheduler);
 
     /// Starts a segment labelled `key`; `describe` names it the first time the key is seen.
@@ -64,6 +69,10 @@ private:
     static constexpr u32 NumSlices = 4;
     static constexpr u32 SliceQueries = 4096;
     static inline GpuProfiler* instance_ptr = nullptr;
+    static inline std::atomic<GpuProfiler*> active_ptr{nullptr};
+    bool sampling = false;
+    u32 samples_done = 0;
+    std::chrono::steady_clock::time_point started{};
 
     vk::Device device;
     Scheduler& scheduler;
