@@ -1988,10 +1988,14 @@ public final class MainActivity extends Activity {
             // The map pack is brought up to date in the background when it is older than this app expects (never awaited here).
             main.post(() -> { if (!destroyed) atlas.autoUpdate(); });
             Thread log=new Thread(() -> {
+                PowerLog power=null;
                 try (BufferedReader r=new BufferedReader(new InputStreamReader(launched.getInputStream()));
                      PrintWriter out=new PrintWriter(gameLog)) {
                     for (String line:modsLog) out.println(line);
                     out.flush();
+                    power=new PowerLog(this,pidOf(launched),text -> { out.println(text); out.flush(); },
+                        () -> { synchronized (pauseLock) { return stopped || backgrounded; } });
+                    power.start();
                     boolean driverTrouble=false, shaderV2=false;
                     String stopLine=null;
                     String line; while ((line=r.readLine())!=null) {
@@ -2013,7 +2017,7 @@ public final class MainActivity extends Activity {
                     // A restart (settings, cheats) kills this process on purpose: its reader is
                     // interrupted then, after the next game started. Only the current game's errors show.
                     if (!destroyed && game==launched) error(ex.toString());
-                }
+                } finally { if (power!=null) power.stop(); }
             },"Bloodborne-log"); log.setDaemon(true); log.start();
         } catch (Exception ex) { error(ex.toString()); }
     }
