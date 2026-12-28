@@ -34,10 +34,8 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 
 - **Nitidez sem cópias.** Com o GSR 2, o quadro inteiro era gravado quatro vezes na memória até receber a nitidez e ficar pronto. Agora é uma vez só. Em 24 quadros comparados no computador, com a nitidez em 0,60, nenhuma cor mudou mais que 1 nível em 255.
 - **Etapas vazias fora.** O jogo pede uns 12 desenhos sem destino por quadro, e cada um custava ao chip gráfico uma etapa que não desenhava nada. Elas somem, e os comandos do quadro vão em poucos blocos em vez de 20.
-- **60 firmes na tela.** Com a geração de quadros em 2×, a tela recebia exatamente dois quadros para cada um do jogo. No celular quente cada um leva uns 35 ms e só vale 33, então a cada segundo, mais ou menos, a tela ficava sem nada novo: 60, 57, 50, 60. Agora o app percebe quando um quadro vai atrasar, e a geração de quadros faz mais um para tapar o buraco. No nosso teste no computador, com o mesmo atraso, a tela passou de 57 quadros por segundo para 60. A geração de quadros precisa estar ligada.
-- **Menos quadros do próprio jogo quando o celular esquenta, aos poucos.** Perto do ponto em que o celular corta os próprios relógios, o jogo desce de 30 quadros até no mínimo 20, só o quanto o calor pedir, e a geração de quadros mantém a tela em 60. O jogo mantém a velocidade; os controles respondem um pouco mais tarde. Ele volta a subir conforme o celular esfria.
 - **Memória em passos pequenos.** Quando o jogo entrava numa área nova ou devolvia memória, o motor fazia tudo num quadro só. Num dos logs, as cópias voltavam em lotes de até 65 MB, 16 KB por vez. Agora ele faz um pouco por quadro, uma tarefa separada libera a memória, e o código do jogo fica na memória mesmo quando ela falta no celular. Na mesma sequência de teste no computador, a maior leva caiu de 7.756 trocas de memória para 289. Isso veio da nossa versão do Dark Souls 3 no Bonfire.
-- **Etapas de desenho inteiras.** As cópias do jogo cortavam a maior etapa de desenho em uns 27 pedaços por quadro, e a cada corte o chip gráfico tinha que guardar as camadas da imagem e carregar tudo de novo. Agora as cópias vão antes e a etapa fica inteira. Na versão 15 isso nunca ligou no S25 Ultra, porque o celular dizia ao app que o chip gráfico estava em 0% o tempo todo. Desde a versão 16 já começa ligado, e nos primeiros dois minutos o app compara os dois jeitos sozinho e fica com o que custa menos.
+- **Etapas de desenho inteiras.** As cópias do jogo cortavam a maior etapa de desenho em uns 27 pedaços por quadro, e a cada corte o chip gráfico tinha que guardar as camadas da imagem e carregar tudo de novo. Agora as cópias vão antes e a etapa fica inteira. Na versão 15 isso nunca ligou no S25 Ultra, porque o celular dizia ao app que o chip gráfico estava em 0% o tempo todo. Desde a versão 16 já começa ligado, e nos primeiros minutos o app compara os dois jeitos sozinho e fica com o que custa menos.
 - **Geração de quadros mais leve.** A busca de movimento usa o tamanho em que o jogo desenha a cena, e não um maior: a escala padrão passou de 0,75 para 0,60.
 - **Tela em 60 Hz sem a geração de quadros.** Antes ela ficava em 120 Hz sem necessidade.
 - **Quem amplia a imagem é a tela, não o chip gráfico.** Na resolução 720p, o quadro pronto tem 1560×720 no S25 Ultra. Antes, o chip gráfico ampliava cada um para 3120×1440, inclusive na geração de quadros. Agora essas etapas lidam com um quarto dos pixels.
@@ -46,10 +44,10 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Marcadores de travamento desligados.** O chip gráfico fazia de 1.450 a 2.580 anotações por quadro, só para investigar travamentos.
 - **Menos memória parada.** Em celulares com até 12 GB, até 320 MB de memória de carga sem uso voltam para o sistema.
 - **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
-- **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador. Desde a versão 15 ele também diz no que mais o celular está gastando energia: outros apps, rede, brilho da tela, acessórios USB, gravação de tela. Desde a versão 16 ele diz quantos quadros novos chegaram na tela e o que os atrasados estavam esperando, e o contador de FPS mostra o que a tela recebeu de verdade. Desde a versão 17, cada quadro que demorou demais tem uma linha dizendo o que ele estava fazendo.
+- **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador. Desde a versão 15 ele também diz no que mais o celular está gastando energia: outros apps, rede, brilho da tela, acessórios USB, gravação de tela. Desde a versão 17 ele traz o tempo do chip gráfico em cada quadro, e cada quadro que demorou demais tem uma linha dizendo o que ele estava fazendo.
 - **Teto para o relógio do processador: o S25 Ultra recusa.** Para os mesmos 29 FPS, ele gastou 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz, então valeria a pena segurar o relógio. Mas o sistema da Samsung recusou todos os caminhos que tentamos nas versões 13 e 14.
 
-A ampliação pela tela, os marcadores, os 60 firmes, os quadros a menos com o celular quente, a memória em passos pequenos, as etapas inteiras e o teto do processador podem ser trocados em Menu → **Debug options**.
+A memória em passos pequenos, as etapas inteiras e os marcadores podem ser trocados em Menu → **Debug options**. O limite de FPS é seu: nada baixa ele sozinho.
 
 ## Testado no Galaxy S25 Ultra
 
@@ -69,7 +67,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Calor sem cooler | De 5 a 8 W até a versão 12, de 4 a 6 W na versão 15. O celular ainda baixa o relógio do chip gráfico depois de alguns minutos; continuamos trabalhando nisso |
 | Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
 | Texturas com pouca memória | Corrigido na versão 12: nenhuma recarga por falta de memória em 8 minutos |
-| Versões 16 e 17 | Por enquanto, testadas só no computador |
+| Versão 16 | Pior que a 15: lenta e com rastros na imagem. O ritmo novo fazia até três quadros gerados seguidos com o chip gráfico já atrasado, e uma opção com nome confuso fez ele voltar a ampliar a imagem. As duas coisas saíram na 17 |
+| Versão 17 | Por enquanto, testada só no computador |
 
 ### Os ajustes que usamos
 
@@ -166,8 +165,8 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
-| **17** | 28/12/2026 | Memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; o log diz o que cada quadro demorado estava fazendo |
-| **16** | 28/12/2026 | 60 firmes: mais um quadro gerado quando um do jogo atrasa; com o celular quente os quadros do jogo descem aos poucos; etapas de desenho inteiras desde o início |
+| **17** | 28/12/2026 | O ritmo dos quadros volta a ser o da 15, e o calor não muda mais o limite de FPS; memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; opções de teste em português; o log diz o que cada quadro demorado estava fazendo |
+| **16** | 28/12/2026 | Mais quadros gerados quando um do jogo atrasa; etapas de desenho inteiras desde o início. Deixou o jogo lento no S25 Ultra: use a 17 |
 | **15** | 25/12/2026 | 60 na tela quando o celular esquenta (20 × 3), etapas de desenho inteiras, o log mostra o que mais gasta energia |
 | **14** | 25/12/2026 | Nitidez sem cópias, etapas vazias fora, ritmo fixo de 24 FPS quando esquenta, geração de quadros mais leve |
 | **13** | 25/12/2026 | Tentativa de teto para o relógio do processador (o S25 Ultra recusou); o log mostra onde o chip gráfico gasta o tempo |
