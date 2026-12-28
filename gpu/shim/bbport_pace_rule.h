@@ -1,86 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Great-One: when the game goes over to fewer frames of its own and more generated ones, and back (bbport_pace.h). No
-// system calls here, so the rule is tested on a PC (tests/test_pace.cpp).
+// Great-One: how many frames of its own the game makes on a phone that is getting hot (bbport_pace.h). No system calls
+// here, so the rule is tested on a PC (tests/test_pace.cpp).
 //
-// One look every 2 s: the game's frame rate, the GPU's load, Android's thermal status and headroom (1.0 is where the
-// phone takes the clocks away for good, 0.1 is about 3 degrees).
-//   over: for 10 s the headroom is 0.96 or more, or the status severe: at 30 frames a second the clocks would go down
-//         a minute or two later. Or they have gone down: over 16 s at most 27.5 frames came with the GPU nearly full.
-//   back: after a while the phone is cooler (0.90 or less for 20 s) and the GPU has room for the bigger load. A return
-//         that did not last doubles the next while.
+// One look every 2 s at Android's thermal headroom: 1.0 is where the phone takes the clocks away for good (a Galaxy S25
+// Ultra: the GPU down to 160 MHz, and 25 frames a second), 0.1 is about 3 degrees. From 0.92 on the game makes fewer
+// frames, 20 at 0.99. Each frame less is heat less, so the phone settles somewhere in between, at the number of frames it
+// can give off the heat of. The way down takes some seconds, the way back more.
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstddef>
 
 namespace BbPace {
 
 class Rule {
 public:
-    static constexpr unsigned Limit = 30, LowLimit = 20, LowMultiplier = 3;
-    static constexpr double Hot = 0.96, Cool = 0.90;
+    static constexpr double Usual = 30, Least = 20;
+    static constexpr double Warm = 0.92, Hot = 0.99;
 
     struct Look {
         double fps = 0;        ///< the game's own frames a second since the last look
-        int busy = -1;         ///< the GPU's load in %, -1: not known
         double headroom = NAN; ///< NaN: not known
         int status = 0;        ///< 3: severe
     };
 
-    /// True while the game should make fewer frames of its own.
-    bool Step(const Look& look) {
-        ++looks_here;
+    /// The game's frames a second from now on, Least to Usual.
+    double Step(const Look& look) {
         // Loading, a menu, the app coming back: nothing to judge by.
         if (look.fps < 8) {
-            count = hot_looks = cool_looks = 0;
-            return low;
+            return limit;
         }
-        last = look;
-        const bool known = std::isfinite(look.headroom);
-        if (!low) {
-            hot_looks = look.status >= 3 || (known && look.headroom >= Hot) ? hot_looks + 1 : 0;
-            short_looks[next++ % Window] = look.fps <= 27.5 && look.busy >= 88;
-            count = std::min(count + 1, Window);
-            const bool full = count == Window && std::ranges::count(short_looks, true) >= int(Window) - 1;
-            if (hot_looks >= 5 || full) {
-                // Hot again soon after going back: it was too early.
-                stay = looks_here < 75 && returned ? std::min(stay * 2, 300) : 45;
-                Move(true);
-            }
-            return low;
+        double want = Usual;
+        if (std::isfinite(look.headroom)) {
+            // It comes in hundredths, a frame and a half each: the mean of the last looks.
+            headroom = std::isfinite(headroom) ? headroom + (look.headroom - headroom) * 0.2 : look.headroom;
         }
-        // 30 x 2 costs the GPU about 1.3 times what 20 x 3 does.
-        const bool room = look.busy < 0 || look.busy <= 75;
-        const bool cool = known ? look.headroom <= Cool && look.status <= 2 : look.busy >= 0 && look.busy <= 55;
-        cool_looks = cool && room ? cool_looks + 1 : 0;
-        if (looks_here >= stay && cool_looks >= 10) {
-            returned = true;
-            Move(false);
+        if (look.status >= 3) {
+            want = Least;
+        } else if (std::isfinite(look.headroom)) {
+            want = Usual - (Usual - Least) * std::clamp((headroom - Warm) / (Hot - Warm), 0.0, 1.0);
+        } else if (look.status == 2) {
+            want = (Usual + Least) / 2; // no headroom on this phone, but it is close
         }
-        return low;
+        if (want < limit) {
+            limit = std::max(want, limit - (look.status >= 3 ? 1.5 : 0.5));
+        } else if (want > limit + 0.3 || want >= Usual) {
+            limit = std::min(want, limit + 0.2);
+        }
+        return limit;
     }
-    [[nodiscard]] bool Low() const { return low; }
-    [[nodiscard]] const Look& Last() const { return last; }
+    [[nodiscard]] double Limit() const { return limit; }
 
 private:
-    static constexpr std::size_t Window = 8;
-
-    void Move(bool to) {
-        low = to;
-        count = 0;
-        hot_looks = cool_looks = looks_here = 0;
-    }
-
-    bool low = false;
-    std::array<bool, Window> short_looks{};
-    std::size_t next = 0, count = 0;
-    int hot_looks = 0, cool_looks = 0;
-    int looks_here = 0;    ///< looks since the last change
-    int stay = 45;         ///< looks at the lower rate before the way back is open (90 s)
-    bool returned = false; ///< it went back this session
-    Look last{};
+    double limit = Usual, headroom = NAN;
 };
 
 } // namespace BbPace

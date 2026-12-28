@@ -40,6 +40,12 @@
  * eventfd, and applies from there (under the mutex like everything else). Cost: one thread wake-up
  * (well under a millisecond, far below the refresh interval).
  *
+ * Great-One: a game that asks for it (BB_PRESENT_FLAG_SHOWN) is told when the display took each frame: SHOWN, from the
+ * commit callback, with SurfaceFlinger's own latch time. And a display that refreshes twice as fast as the frames are
+ * meant to come (120 Hz while the screen is touched, 60 frames a second) does not take them at its own rate: two latches
+ * about half of MODE's frame time apart, twice in half a second, and for a minute the next frame is applied only once the
+ * last one is due to go (hold_ns). Not at 90 Hz: a frame would stay for two refreshes there, 45 a second.
+ *
  * Callback ownership: each transaction has a DoneCtx (on_complete, frees it) and, in FIFO mode with
  * setOnCommit, a CommitCtx of its own (on_commit, frees it): each callback fires exactly once per
  * applied transaction, so each context has one owner and nothing is shared or counted. Both carry the
@@ -57,6 +63,7 @@
 #include <pthread.h>
 #include <poll.h>
 #include <sys/eventfd.h>
+#include <sys/resource.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +96,7 @@ static struct {
     int (*prev_release_fence)(ASurfaceTransactionStats*, ASurfaceControl*);
     void (*get_controls)(ASurfaceTransactionStats*, ASurfaceControl***, size_t*);
     void (*release_controls)(ASurfaceControl**);
+    int64_t (*latch_time)(ASurfaceTransactionStats*); /* optional (Great-One) */
     int ok;
 } api;
 
@@ -96,6 +104,7 @@ static void load_api(void) {
     void* lib = dlopen("libandroid.so", RTLD_NOW);
     if (!lib) return;
     *(void**)&api.set_on_commit = dlsym(lib, "ASurfaceTransaction_setOnCommit"); /* optional */
+    *(void**)&api.latch_time = dlsym(lib, "ASurfaceTransactionStats_getLatchTime"); /* optional */
 #define SYM(field, name) if (!(*(void**)&api.field = dlsym(lib, name))) return
     SYM(create_from_window, "ASurfaceControl_createFromWindow");
     SYM(release, "ASurfaceControl_release");
@@ -140,6 +149,11 @@ static struct {
     Queued queue[BB_PRESENT_MAX_BUFFERS];
     uint32_t queue_head, queue_len;
     uint64_t txn_seq, inflight;
+    /* Great-One. tells: the game wants SHOWN; frame_ns: a frame's time on the screen (MODE), 0 unknown. Of the last
+     * transaction the display took: when, and its id; when two came too close together, and until when they are held. */
+    int tells;
+    int64_t frame_ns, latched, close_at, hold_until;
+    uint64_t latched_seq;
     int wake_fd; /* eventfd: on_complete -> the receive thread (apply the next queued frame) */
     /* Connection (session ids tell the display callbacks which connection they belong to). */
     int conn_fd;
@@ -178,9 +192,16 @@ static void clear_queue(int release) {
     S.queue_head = 0;
 }
 
+static int64_t now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
 static void drop_buffers(void) {
     clear_queue(0);
     S.inflight = 0;
+    S.latched = 0;
     for (uint32_t i = 0; i < BB_PRESENT_MAX_BUFFERS; ++i) {
         if (S.bufs[i]) AHardwareBuffer_release(S.bufs[i]);
         S.bufs[i] = NULL;
@@ -219,7 +240,7 @@ typedef struct {
 
 typedef struct {
     uint32_t session;
-    uint64_t seq;
+    uint64_t seq, frame;
 } CommitCtx;
 
 static void wake_receiver(void) {
@@ -254,9 +275,26 @@ static void on_complete(void* ctx_, ASurfaceTransactionStats* stats) {
 
 /* FIFO, API 31: SurfaceFlinger latched the transaction; the next queued frame may go. */
 static void on_commit(void* ctx_, ASurfaceTransactionStats* stats) {
-    (void)stats;
     CommitCtx* ctx = ctx_;
+    int64_t now = now_ns(), at = stats && api.latch_time ? api.latch_time(stats) : -1;
+    if (at <= 0 || at > now || now - at > 100000000) at = now; /* no latch time: some 0.5 ms later */
     pthread_mutex_lock(&S.lock);
+    if (S.fifo && ctx->session == S.session) {
+        if (S.frame_ns && S.latched && ctx->seq == S.latched_seq + 1 && at - S.latched < S.frame_ns * 11 / 20) {
+            if (S.close_at && at - S.close_at < 500000000) S.hold_until = at + 60000000000;
+            S.close_at = at;
+        }
+        S.latched = at;
+        S.latched_seq = ctx->seq;
+        if (S.tells && S.conn_fd >= 0) {
+            bb_present_msg m = bb_present_make(BB_PRESENT_SHOWN);
+            m.generation = S.generation;
+            m.frame = ctx->frame;
+            bb_present_set_time(&m, (uint64_t)at);
+            /* Never waits: a game that does not read only misses this one. */
+            (void)!send(S.conn_fd, &m, sizeof m, MSG_NOSIGNAL | MSG_DONTWAIT);
+        }
+    }
     if (S.fifo && ctx->session == S.session && ctx->seq == S.inflight) {
         S.inflight = 0;
         if (S.queue_len) wake_receiver();
@@ -289,6 +327,7 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
         if (api.set_on_commit && (commit = malloc(sizeof *commit))) {
             commit->session = ctx->session;
             commit->seq = ctx->seq;
+            commit->frame = frame;
         } else {
             ctx->gates = 1; /* no commit callback: the complete one gates (API 29/30, or no memory) */
         }
@@ -306,10 +345,20 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
     if (S.fifo) S.inflight = ctx->seq;
 }
 
+/* How long the oldest queued frame has to wait yet for the one before it to have had its time on a display that refreshes
+ * faster (see the top of the file); 0: it may go. Applied six tenths into that time, it is for the refresh that ends it. */
+static int64_t hold_ns(void) {
+    if (!S.fifo || !S.queue_len || S.inflight || !S.frame_ns || !S.latched) return 0;
+    int64_t now = now_ns();
+    if (now >= S.hold_until) return 0;
+    int64_t wait = S.latched + S.frame_ns * 5 / 8 - now;
+    return wait > 0 ? wait : 0;
+}
+
 /* FIFO: applies the oldest queued frame when no transaction is outstanding. Called from the receive
- * thread only (a new frame, or the wake-up from on_complete). */
+ * thread only (a new frame, the wake-up from on_complete, or the end of hold_ns). */
 static void pump_queue(void) {
-    while (S.fifo && S.queue_len && !S.inflight) {
+    while (S.fifo && S.queue_len && !S.inflight && hold_ns() == 0) {
         Queued q = S.queue[S.queue_head];
         S.queue_head = (S.queue_head + 1) % BB_PRESENT_MAX_BUFFERS;
         S.queue_len--;
@@ -343,6 +392,7 @@ static void set_fifo(int fifo) {
     if (fifo == S.fifo) return;
     S.fifo = fifo;
     S.inflight = 0;
+    S.latched = 0;
     if (!fifo) {
         Queued newest = {0};
         int have = 0;
@@ -426,6 +476,8 @@ static void close_connection(void) {
     drop_buffers(); /* also the FIFO queue (no connection to release to) and the outstanding id */
     S.count = 0;
     S.fifo = 0;
+    S.tells = 0;
+    S.frame_ns = S.hold_until = S.close_at = 0;
     /* The control stays: the next game connection shows on the same surface. */
 }
 
@@ -441,12 +493,23 @@ static void serve(int fd) {
     pthread_mutex_unlock(&S.lock);
     LOGI("game connected");
     for (;;) {
-        /* Block until the game sends something, or on_complete asks for the next queued frame. */
+        /* Block until the game sends something, or on_complete asks for the next queued frame, or a held one may go. */
         struct pollfd pfds[2] = {{fd, POLLIN, 0}, {S.wake_fd, POLLIN, 0}};
-        if (poll(pfds, 2, -1) < 0) {
+        pthread_mutex_lock(&S.lock);
+        int64_t held = hold_ns();
+        pthread_mutex_unlock(&S.lock);
+        struct timespec timeout = {held / 1000000000, held % 1000000000};
+        int ready = ppoll(pfds, 2, held > 0 ? &timeout : NULL, NULL);
+        if (ready < 0) {
             if (errno == EINTR) continue;
             LOGE("poll failed: %s", strerror(errno));
             break;
+        }
+        if (ready == 0) {
+            pthread_mutex_lock(&S.lock);
+            pump_queue();
+            pthread_mutex_unlock(&S.lock);
+            continue;
         }
         if (pfds[1].revents & POLLIN) {
             uint64_t n;
@@ -477,6 +540,7 @@ static void serve(int fd) {
             S.generation = m.generation;
             S.count = m.count;
             S.fifo = (m.flags & BB_PRESENT_FLAG_FIFO) != 0;
+            S.tells = (m.flags & BB_PRESENT_FLAG_SHOWN) != 0;
             LOGI("presentation: %s", S.fifo ? "FIFO (VSync on)" : "newest frame (VSync off)");
             if (S.fifo) warn_fifo_without_commit();
             bb_present_msg a = bb_present_make(BB_PRESENT_HELLO);
@@ -506,6 +570,8 @@ static void serve(int fd) {
             break;
         }
         case BB_PRESENT_MODE:
+            S.tells = (m.flags & BB_PRESENT_FLAG_SHOWN) != 0;
+            S.frame_ns = m.format <= 100000 ? (int64_t)m.format * 1000 : 0;
             set_fifo((m.flags & BB_PRESENT_FLAG_FIFO) != 0);
             break;
         case BB_PRESENT_FRAME:
@@ -532,6 +598,9 @@ static void serve(int fd) {
 
 static void* server_thread(void* unused) {
     (void)unused;
+    /* Great-One: each frame waits for this thread for a moment: ahead of the game's own threads (as Android's
+     * THREAD_PRIORITY_URGENT_DISPLAY; it runs for microseconds). */
+    setpriority(PRIO_PROCESS, 0, -8);
     for (;;) {
         int fd = accept4(S.server_fd, NULL, NULL, SOCK_CLOEXEC);
         if (fd < 0) {

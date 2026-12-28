@@ -91,6 +91,11 @@ public:
         return frames_cap;
     }
 
+    /// Great-One: the most frames for one of the game's this can make, the game's own included (bbport_steady.h).
+    u32 Most() const {
+        return most;
+    }
+
     /// Great-One: makes the buffers and the shaders for frames of this size (half a second and more on a hot phone), so the
     /// first ProcessFrame does not. Only before that one; any thread. False: it cannot be done.
     bool Prepare(u32 width, u32 height) {
@@ -98,12 +103,13 @@ public:
     }
 
     /// The next real frame: `image` (width x height, general layout) is complete when the timeline
-    /// semaphore `ready` reaches `ready_tick`. Makes the generated frames and returns how many
-    /// (0 for the first frames while the temporal history fills, else Multiplier() - 1), or -1 when
+    /// semaphore `ready` reaches `ready_tick`. Makes `want` generated frames (Great-One: below Most(); any frame may
+    /// have another number, they are spread evenly between the last real frame and this one) and returns how many
+    /// (0 for the first frames while the temporal history fills), or -1 when
     /// frame generation failed and is off from now on. Output(i) is valid for i below the count.
     /// `latency_id`: the frame's BB_LSFG_LATENCY record (vk_frame_latency.h), 0: none.
     int ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 height, vk::Semaphore ready,
-                     u64 ready_tick, u64 latency_id = 0);
+                     u64 ready_tick, u32 want, u64 latency_id = 0);
     const Output& GetOutput(u32 index) const {
         return outputs[index];
     }
@@ -139,6 +145,7 @@ private:
     std::unique_ptr<Stats> stats;
     BbLsfgState::State settings;
     u32 multiplier = 0;
+    u32 most = 0; ///< Great-One: Most()
     u32 shared_format = 0; ///< VkFormat of the shared images
     bool pace = true;
     u32 frames_cap = 1;

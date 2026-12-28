@@ -1836,27 +1836,12 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         return value;
     }
-    /** The frame limit libbbgpu holds now (bbport_pace.h), 0 before it says so, and while the phone is hot the frames shown for each. */
-    private volatile int pacedLimit, pacedFrames;
-    private static final java.util.regex.Pattern PACE=java.util.regex.Pattern.compile("^Pace: (\\d{1,2}) FPS x(\\d) ");
-    /** "Pace: 20 FPS x3 (...)" in the game's log: fewer frames of the game's own and more generated ones while the phone is hot, or back. */
-    private void paceLine(String line) {
-        java.util.regex.Matcher m=PACE.matcher(line);
-        if (!m.find()) return;
-        int fps=Integer.parseInt(m.group(1)), frames=Integer.parseInt(m.group(2));
-        if (fps<20 || fps>60 || frames<1 || frames>4) return;
-        boolean first=pacedLimit==0;
-        pacedLimit=fps; pacedFrames=fps<30 ? frames : 0;
-        pickRefreshRate();
-        if (first && fps<30) main.post(() -> { if (!destroyed) toast(java.util.Locale.getDefault().getLanguage().equals("pt")
-            ? "Celular esquentando: o jogo faz "+fps+" quadros e o Bloodframe completa. A tela continua em "+fps*frames+"."
-            : "The phone is getting hot: "+fps+" frames of the game, Bloodframe adds the rest. The screen stays at "+fps*frames+"."); });
-    }
     /** Frame generation (Lossless Scaling, or FSR 3.1) presents 2-4 frames per game frame, spaced by FIFO evenly
      *  only when the display runs at FPS limit x frames: that mode when the display has it (24x2: 48 Hz, 30x2: 60 Hz, 30x4,
      *  40x3, 60x2: 120 Hz), else the fastest one. Without frame generation the slowest mode from 48 Hz up that shows every
      *  frame equally long (30: 60 Hz, 24: 48 Hz), where the system would keep the panel at 120 Hz for nothing; none fits:
-     *  the system's choice. The limit is the one that holds now: 20, with three frames shown for each, while the phone is hot (paceLine). VSync (the vsync
+     *  the system's choice. The display keeps its rate while the game makes fewer frames of its own on a hot phone:
+     *  libbbgpu fills them in (bbport_steady.h). VSync (the vsync
      *  setting, which Lossless Scaling turns on by itself: a FIFO in the app's bbpresent) is what makes that
      *  spacing reliable: each presented frame then stays up for exactly one refresh, so a real frame and its
      *  generated ones alternate evenly; without it frames that land in the same refresh replace each other and
@@ -1864,11 +1849,11 @@ public final class MainActivity extends Activity {
      *  with its downloaded model (else run-bionic.sh leaves it off). */
     private void pickRefreshRate() {
         String lsfg=setting("lsfg_multiplier");
-        int frames=lsfg!=null && lsfg.matches("[234]") && frameGenReady() ? (pacedFrames>0 ? pacedFrames : Integer.parseInt(lsfg))
+        int frames=lsfg!=null && lsfg.matches("[234]") && frameGenReady() ? Integer.parseInt(lsfg)
             : "1".equals(setting("frame_generation")) ? 2 : 1;
         String limit=setting("fps_limit"); // as run-bionic.sh: 24, 40, 45, 60, 0 (none), else 30
         int fps="24".equals(limit) || "40".equals(limit) || "45".equals(limit) || "60".equals(limit) ? Integer.parseInt(limit)
-            : "0".equals(limit) ? 1000 : pacedLimit>0 ? pacedLimit : 30;
+            : "0".equals(limit) ? 1000 : 30;
         final float target=frames*fps;
         main.post(() -> {
             if (destroyed) return;
@@ -1925,7 +1910,6 @@ public final class MainActivity extends Activity {
         main.post(() -> { if (!destroyed) { nativeRequired.hide(); rebuild.dismissWhenReady(); if (offerUpdate) rebuild.offerUpdate(bundledCatalog,offerQuick); } });
         releasePause(false);
         playing=false; gameState(true);
-        pacedLimit=pacedFrames=0;
         pickRefreshRate();
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
         try {
@@ -1988,7 +1972,6 @@ public final class MainActivity extends Activity {
                         out.println(OnlineSettings.scrub(line)); out.flush();
                         if (!driverTrouble && driverTrouble(line)) driverTrouble=true;
                         if (line.startsWith("STOP:")) stopLine=line; // the native code's own reason (a miss, a library for another game build)
-                        if (line.startsWith("Pace: ") && game==launched) paceLine(line);
                     }
                     int code=launched.waitFor();
                     if (game==launched) {

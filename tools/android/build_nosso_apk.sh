@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # This fork's APK. It installs beside the original app (package com.ducvd89.bloodborne.nosso): the original project's
-# APK of the same version gives its game-free assets and libraries; libbbgpu.so, bb-probe, the launcher and the Java app
-# are built from this tree.
+# APK of the same version gives its game-free assets and libraries; libbbgpu.so, bb-probe, the launcher, the app's side of
+# the frame path (libbbpresent.so) and the Java app are built from this tree.
 #
 # Before it: build_bionic_deps.sh (NDK, SDK) and build_bionic.sh (out/bionic). The original APK is on
 # https://github.com/ducvd89/Bloodborne-Android/releases, the version of tools/android/frontend/AndroidManifest.xml.
@@ -30,6 +30,11 @@ cp -r "$out/official/assets" "$out/official/lib" "$out/"
 strip=$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
 "$strip" --strip-debug -o "$out/libbbgpu.so" "$gpu"
 "$strip" --strip-debug -o "$out/bb-probe" "$probe"
+# The app's side of the frame path (as in build_frontend.sh): it tells the game when the display took each frame.
+"${strip%/*}/aarch64-linux-android28-clang" -fuse-ld=lld -std=c11 -O2 "-ffile-prefix-map=$PWD=." -Wall -Wextra -Werror \
+    -fPIC -shared -Wl,-soname,libbbpresent.so -Wl,-z,max-page-size=16384 -Itools/android/present \
+    tools/android/frontend/jni/bbpresent/bbpresent.c -landroid -llog -lnativewindow -o "$out/lib/arm64-v8a/libbbpresent.so"
+"$strip" --strip-debug "$out/lib/arm64-v8a/libbbpresent.so"
 # The runtime archive: the original's, with our three files in the place of its own.
 python3 -I - "$out" <<'PY'
 import hashlib, io, sys, tarfile
