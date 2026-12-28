@@ -5,8 +5,11 @@
 #include "bbport_pace.h"
 #include "bbport_reaper.h"
 #include "bbport_toggles.h"
+#include "video_core/renderer_vulkan/vk_gpu_time.h"
 
 #include <fcntl.h>
+#include <linux/sync_file.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
@@ -20,6 +23,10 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <vector>
+
+/// src/runtime_mainrec.c; absent in the tests.
+extern "C" __attribute__((weak)) void runtime_mainrec_frame(std::uint64_t start_ns, std::uint64_t end_ns, std::uint64_t period_ns, int drop);
 
 namespace Vulkan {
 extern std::atomic<std::uint64_t> g_bb_compile_ns; // vk_pipeline_cache.cpp
@@ -98,6 +105,24 @@ u64 Since(u64 now, u64 before) {
     return now >= before ? now - before : now;
 }
 
+std::atomic<float> generation_ms{0};
+
+/// When the sync file was signalled, CLOCK_MONOTONIC in ns; 0: not yet, or the kernel does not say.
+u64 FenceTime(int fd) {
+    std::array<sync_fence_info, 8> fences{};
+    sync_file_info info{};
+    info.num_fences = fences.size();
+    info.sync_fence_info = reinterpret_cast<std::uintptr_t>(fences.data());
+    if (ioctl(fd, SYNC_IOC_FILE_INFO, &info) != 0 || info.status <= 0) {
+        return 0;
+    }
+    u64 at = 0;
+    for (unsigned i = 0; i < std::min<unsigned>(info.num_fences, fences.size()); ++i) {
+        at = std::max<u64>(at, fences[i].timestamp_ns);
+    }
+    return at;
+}
+
 /// One line, put together piece by piece.
 struct Line {
     char text[1000];
@@ -159,6 +184,29 @@ void ThreadNamed(const char* name) {
     }
 }
 
+bool TimeGeneration() {
+    static unsigned frames = 0;
+    return On() && frames++ % 32 == 0;
+}
+
+void Generation(int began, int done) {
+    // The two of a second ago: the GPU is long done with them.
+    static int before[2] = {-1, -1};
+    if (before[0] >= 0 && before[1] >= 0) {
+        const u64 from = FenceTime(before[0]), to = FenceTime(before[1]);
+        if (from && to > from && to - from < 200'000'000ull) {
+            const float ms = float(double(to - from) / 1e6), mean = generation_ms.load(std::memory_order_relaxed);
+            generation_ms.store(mean > 0 ? mean + (ms - mean) * 0.2f : ms, std::memory_order_relaxed);
+        }
+    }
+    for (int& fd : before) {
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+    before[0] = began, before[1] = done;
+}
+
 void FrameSubmitted() {
     if (!On()) {
         return;
@@ -167,34 +215,35 @@ void FrameSubmitted() {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     const u64 now = u64(ts.tv_sec) * 1000000000ull + u64(ts.tv_nsec);
     std::scoped_lock lk{lock};
-    static u64 last = 0, minute = 0, second = 0;
-    static unsigned lines = 0, second_lines = 0, frames = 0, long_frames = 0;
-    static double usual = 0, longest = 0; // ms
-    static Counts before{}, minute_before{};
-    static BbReaper::Totals minute_frees{};
+    static u64 last = 0, part = 0, second = 0;
+    static unsigned lines = 0, long_frames = 0;
+    static double usual = 0; // ms
+    static std::vector<float> times; // of the game's frames in this part of the log, ms
+    static Counts before{}, part_before{};
+    static BbReaper::Totals part_frees{};
     for (Thread& t : threads) {
         Measure(t);
     }
     const Counts counts = Read();
+    const u64 start = last;
     const double took = last ? double(now - last) / 1e6 : 0;
     last = now;
-    if (minute == 0) {
-        minute = now;
-        before = minute_before = counts;
+    if (part == 0) {
+        part = now;
+        before = part_before = counts;
+        times.reserve(4096);
         return;
     }
     const double limit = BbPace::Limit(), period = limit > 0 ? 1000 / limit : 1000.0 / 60;
+    bool told = false;
     if (took < 1000) { // else a pause, or a load
-        ++frames;
-        longest = std::max(longest, took);
+        times.push_back(float(took));
         if (usual > 0 && took > 1.4 * std::max(usual, period)) {
             ++long_frames;
-            if (now / 1000000000ull != second) {
+            if (lines < 300 && now / 1000000000ull != second) { // one a second
                 second = now / 1000000000ull;
-                second_lines = 0;
-            }
-            if (lines < 400 && second_lines++ < 2) {
                 ++lines;
+                told = true;
                 const std::time_t clock = std::time(nullptr);
                 std::tm at{};
                 localtime_r(&clock, &at);
@@ -219,28 +268,40 @@ void FrameSubmitted() {
                 std::printf("%s\n", line.text);
                 std::fflush(stdout);
             }
+            usual += (took - usual) * 0.01; // a phone that got slower for good
         } else {
             usual += usual > 0 ? (took - usual) * 0.05 : took;
         }
     }
     before = counts;
-    if (now - minute >= 60000000000ull) {
+    if (runtime_mainrec_frame) {
+        runtime_mainrec_frame(start, now, u64(period * 1e6), told);
+    }
+    if (now - part >= 30000000000ull) {
         const BbReaper::Totals frees = BbReaper::Done();
-        Line line;
-        line.Add("Hitches %.0f s: %u of %u frames over 1.4 times the usual %.1f ms, the longest %.0f", double(now - minute) / 1e9, long_frames, frames,
-                 usual, longest);
-        AddMemory(line, counts, minute_before);
-        if (frees.frees != minute_frees.frees) {
-            line.Add("; freed off the drawing thread %llu, %llu MB in %.1f ms", static_cast<unsigned long long>(frees.frees - minute_frees.frees),
-                     static_cast<unsigned long long>((frees.bytes - minute_frees.bytes) >> 20), double(frees.ns - minute_frees.ns) / 1e6);
+        if (times.size() >= 30) {
+            const double seconds = double(now - part) / 1e9;
+            const std::size_t count = times.size();
+            std::sort(times.begin(), times.end());
+            const auto at = [&](double q) { return double(times[std::min(count - 1, std::size_t(q * double(count)))]); };
+            Line line;
+            line.Add("Frames %.0f s: the game's own %.1f a second (%.1f ms, 95%% within %.1f, longest %.0f), %u over 1.4 times the usual", seconds,
+                     double(count) / seconds, at(0.5), at(0.95), double(times.back()), long_frames);
+            line.Add("; the GPU's time %.1f ms for one of them and %.1f to generate", double(Vulkan::GpuTime::FrameMs()),
+                     double(generation_ms.load(std::memory_order_relaxed)));
+            AddMemory(line, counts, part_before);
+            if (frees.frees != part_frees.frees) {
+                line.Add("; freed off the drawing thread %llu, %llu MB in %.1f ms", static_cast<unsigned long long>(frees.frees - part_frees.frees),
+                         static_cast<unsigned long long>((frees.bytes - part_frees.bytes) >> 20), double(frees.ns - part_frees.ns) / 1e6);
+            }
+            std::printf("%s\n", line.text);
+            std::fflush(stdout);
         }
-        std::printf("%s\n", line.text);
-        std::fflush(stdout);
-        minute = now;
-        minute_before = counts;
-        minute_frees = frees;
-        frames = long_frames = 0;
-        longest = 0;
+        part = now;
+        part_before = counts;
+        part_frees = frees;
+        times.clear();
+        long_frames = 0;
     }
 }
 } // namespace BbHitch
