@@ -820,6 +820,13 @@ int main(int argc, char **argv) {
 #endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
     check_cpu();
+#ifdef __ANDROID__
+    { /* Great-One: the game's code in memory of its own, before anything runs it and while memory is at its freest */
+        const char *aot=getenv("BB_AOT"), *slash=aot ? strrchr(aot,'/') : NULL;
+        const char *const game_code[]={slash ? slash+1 : aot ? aot : "",NULL};
+        runtime_code_keep(game_code);
+    }
+#endif
     int cpu_only = 0, strict_imports = 0;
     unsigned timeout_seconds = 10;
     const char *content_profile=NULL, *app0=NULL, *user_dir=NULL;
@@ -1095,6 +1102,14 @@ int main(int argc, char **argv) {
         }
     }
     if (gpu_enabled) bbgpu_adpf_register_main(); /* the game runs on this thread: the performance hint session */
+#ifdef __ANDROID__
+    /* Great-One: the code that draws in memory of its own, as the game's (above): this program, the engine's and the GPU driver's. */
+    if (gpu_enabled) {
+        const char *driver=getenv("BB_VULKAN_DRIVER"), *slash=driver ? strrchr(driver,'/') : NULL;
+        const char *const libraries[]={"libbbgpu.so","libbbcpu.so","bb-probe","libc++_shared.so",slash ? slash+1 : "",NULL};
+        runtime_code_keep(libraries);
+    }
+#endif
     runtime_net_start(); /* online sessions start with the game */
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
     entered_game=1;
