@@ -13,6 +13,7 @@
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
+#include "bbport_reaper.h" // Great-One
 #include "bbport_toggles.h"
 #include "bb_host_fpenv.h"
 #include "bbport_gpu_floor.h"
@@ -207,6 +208,7 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
 
 Instance::~Instance() {
     ImGui::Core::Shutdown(GetDevice());
+    BbReaper::Drain(); // Great-One: what is still to be freed needs the allocator and the device
     vmaDestroyAllocator(allocator);
 }
 

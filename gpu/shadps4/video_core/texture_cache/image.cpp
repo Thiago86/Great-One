@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "bbport_reaper.h" // Great-One
 #include "bbport_toggles.h"
 #include <ranges>
 #include "common/assert.h"
@@ -87,16 +88,17 @@ static vk::FormatFeatureFlags2 FormatFeatureFlags(const vk::ImageUsageFlags usag
 }
 
 UniqueImage::~UniqueImage() {
-    if (image) {
-        BbStats::vk_image_bytes.fetch_sub(size_bytes, std::memory_order_relaxed);
-        vmaDestroyImage(allocator, image, allocation);
-    }
+    Destroy();
 }
 
 void UniqueImage::Destroy() {
     if (image) {
         BbStats::vk_image_bytes.fetch_sub(size_bytes, std::memory_order_relaxed);
-        vmaDestroyImage(allocator, image, allocation);
+        // Great-One: the driver frees it on the reaper's thread: this one draws (or destroys what the collector evicted, by
+        // the hundred, in the middle of a frame).
+        BbReaper::Push(size_bytes, [allocator = allocator, image = static_cast<VkImage>(image), allocation = allocation] {
+            vmaDestroyImage(allocator, image, allocation);
+        });
         image = vk::Image{};
         allocation = {};
     }

@@ -150,7 +150,7 @@ namespace Common {
 
 inline void CpuPause() {
 #if defined(__aarch64__)
-    asm volatile("yield");
+    asm volatile("isb"); // Great-One: as BbCpu::Pause (YIELD does nothing on cores without SMT)
 #elif defined(__x86_64__)
     asm volatile("pause");
 #endif

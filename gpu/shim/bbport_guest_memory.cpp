@@ -31,6 +31,7 @@ extern "C" int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t phys, 
                                                     void (*release)(uint64_t phys, uint64_t size),
                                                     uint64_t granule);
 extern "C" int runtime_memory_promote(uint64_t phys, uint64_t size);
+extern "C" void runtime_memory_prefault(uint64_t phys, uint64_t size); // Great-One
 extern "C" void runtime_memory_uma_stats(BbGuestMemory::UmaRuntimeStats* out);
 extern "C" int runtime_memory_demote(uint64_t phys, uint64_t size);
 extern "C" size_t runtime_memory_granule_scan(uint8_t* out, size_t count);
@@ -794,6 +795,87 @@ const Chunk* UmaLookup(u64 phys) {
     return slot ? slot->load(std::memory_order_acquire) : nullptr;
 }
 
+/// A granule's memory, not tied to an address yet.
+struct GranuleMemory {
+    vk::Buffer buffer;
+    vk::DeviceMemory memory;
+    int fd = -1;
+};
+
+/// Makes one: null, or the step that failed.
+const char* MakeGranuleMemory(u64 size, GranuleMemory& out, vk::Result& result) {
+    const vk::ExternalMemoryBufferCreateInfo external{
+        .handleTypes = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
+    };
+    // The whole granule as a buffer too, for transfers (BB_CHUNK_UPLOADS=1; off with BB_UMA).
+    const vk::BufferCreateInfo buffer_ci{
+        .pNext = &external,
+        .size = size,
+        .usage = ChunkBufferUsage(),
+        .sharingMode = vk::SharingMode::eExclusive,
+    };
+    const auto [buffer_result, buffer] = device.createBuffer(buffer_ci);
+    if (buffer_result != vk::Result::eSuccess) {
+        result = buffer_result;
+        return "buffer creation";
+    }
+    const auto requirements = device.getBufferMemoryRequirements(buffer);
+    if (!(requirements.memoryTypeBits & (1u << uma_type))) {
+        device.destroyBuffer(buffer);
+        result = vk::Result::eErrorFeatureNotPresent;
+        return "finding the granule memory type";
+    }
+    const vk::ExportMemoryAllocateInfo export_info{
+        .handleTypes = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
+    };
+    const auto [memory_result, memory] = device.allocateMemory({
+        .pNext = &export_info,
+        .allocationSize = requirements.size,
+        .memoryTypeIndex = uma_type,
+    });
+    if (memory_result != vk::Result::eSuccess) {
+        device.destroyBuffer(buffer);
+        result = memory_result;
+        return "allocation";
+    }
+    if (const auto bound = device.bindBufferMemory(buffer, memory, 0); bound != vk::Result::eSuccess) {
+        device.freeMemory(memory);
+        device.destroyBuffer(buffer);
+        result = bound;
+        return "binding";
+    }
+    const auto [fd_result, fd] = device.getMemoryFdKHR({
+        .memory = memory,
+        .handleType = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
+    });
+    if (fd_result != vk::Result::eSuccess) {
+        device.freeMemory(memory);
+        device.destroyBuffer(buffer);
+        result = fd_result;
+        return "dma-buf export";
+    }
+    out = {buffer, memory, fd};
+    return nullptr;
+}
+
+/// Great-One: granules made ahead by the buffer cache's helper thread (UmaPrepareSpares), so that the binding thread
+/// does not wait for the kernel to find and clear a granule's pages.
+std::mutex spare_granules_mutex;
+std::vector<GranuleMemory> spare_granules;
+
+bool TakeSpareGranule(u64 size, GranuleMemory& out) {
+    if (size != UmaGranuleBytes()) {
+        return false;
+    }
+    std::scoped_lock lk{spare_granules_mutex};
+    if (spare_granules.empty()) {
+        return false;
+    }
+    out = spare_granules.back();
+    spare_granules.pop_back();
+    return true;
+}
+
 /// The runtime's granule allocator (runtime_memory_set_granule_allocator): `size` bytes of exportable
 /// GPU memory for direct memory [phys, phys + size), whole granules, as a dma-buf fd the runtime
 /// maps and owns; or -1 (that granule stays in the memfd). Any thread, no lock of the runtime held.
@@ -817,52 +899,14 @@ int AllocGranule(u64 phys, u64 size) {
         }
         return -1;
     }
-    const vk::ExternalMemoryBufferCreateInfo external{
-        .handleTypes = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
-    };
-    // The whole granule as a buffer too, for transfers (BB_CHUNK_UPLOADS=1; off with BB_UMA).
-    const vk::BufferCreateInfo buffer_ci{
-        .pNext = &external,
-        .size = size,
-        .usage = ChunkBufferUsage(),
-        .sharingMode = vk::SharingMode::eExclusive,
-    };
-    const auto [buffer_result, buffer] = device.createBuffer(buffer_ci);
-    if (buffer_result != vk::Result::eSuccess) {
-        return fail("buffer creation", buffer_result);
+    GranuleMemory made;
+    if (!TakeSpareGranule(size, made)) {
+        vk::Result result = vk::Result::eSuccess;
+        if (const char* what = MakeGranuleMemory(size, made, result)) {
+            return fail(what, result);
+        }
     }
-    const auto requirements = device.getBufferMemoryRequirements(buffer);
-    if (!(requirements.memoryTypeBits & (1u << uma_type))) {
-        device.destroyBuffer(buffer);
-        return fail("finding the granule memory type", vk::Result::eErrorFeatureNotPresent);
-    }
-    const vk::ExportMemoryAllocateInfo export_info{
-        .handleTypes = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
-    };
-    const auto [memory_result, memory] = device.allocateMemory({
-        .pNext = &export_info,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = uma_type,
-    });
-    if (memory_result != vk::Result::eSuccess) {
-        device.destroyBuffer(buffer);
-        return fail("allocation", memory_result);
-    }
-    if (const auto result = device.bindBufferMemory(buffer, memory, 0);
-        result != vk::Result::eSuccess) {
-        device.freeMemory(memory);
-        device.destroyBuffer(buffer);
-        return fail("binding", result);
-    }
-    const auto [fd_result, fd] = device.getMemoryFdKHR({
-        .memory = memory,
-        .handleType = vk::ExternalMemoryHandleTypeFlagBits::eDmaBufEXT,
-    });
-    if (fd_result != vk::Result::eSuccess) {
-        device.freeMemory(memory);
-        device.destroyBuffer(buffer);
-        return fail("dma-buf export", fd_result);
-    }
+    const auto [buffer, memory, fd] = made;
     const unsigned shift = UmaShift();
     auto* chunk = new Chunk{phys, size, buffer, memory, static_cast<std::uint32_t>(phys >> shift)};
     bool placed = true;
@@ -924,6 +968,31 @@ void ReleaseGranule(u64 phys, u64 size) {
     delete chunk;
 }
 } // namespace
+
+void UmaPrepareSpares(std::size_t count) {
+    if (!Uma() || uma_type == ~0u) {
+        return;
+    }
+    for (;;) {
+        {
+            std::scoped_lock lk{spare_granules_mutex};
+            if (spare_granules.size() >= count) {
+                return;
+            }
+        }
+        GranuleMemory made;
+        vk::Result result = vk::Result::eSuccess;
+        if (MakeGranuleMemory(UmaGranuleBytes(), made, result)) {
+            return; // short of memory: the promotion itself tries, and says so
+        }
+        std::scoped_lock lk{spare_granules_mutex};
+        spare_granules.push_back(made);
+    }
+}
+
+void UmaPrefault(std::uint64_t phys, std::uint64_t size) {
+    runtime_memory_prefault(phys, size);
+}
 
 void UmaRetire(const Chunk* chunk) {
     if (!chunk) {
