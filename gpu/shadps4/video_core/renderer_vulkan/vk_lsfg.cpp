@@ -13,6 +13,7 @@
 #include <type_traits>
 #include "bb_lsfg.h"
 #include "bb_lsfg_state.h"
+#include "bbport_hitch.h"
 #include "common/logging/log.h"
 #include "vk_driver_loader.h"
 #include "video_core/renderer_vulkan/vk_frame_latency.h"
@@ -803,9 +804,17 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
     const auto present_start = Clock::now();
     BbLsfgPresent out{};
     char error[512] = {};
+    // Great-One: for the log, about once a second: from the copy done to the batch done is the framegen's time on the GPU.
+    const int began = count > 0 && input_fd >= 0 && BbHitch::TimeGeneration() ? dup(input_fd) : -1;
     if (api->present(ctx.id, input_fd, count, &out, error, sizeof error) != 0) {
+        if (began >= 0) {
+            close(began);
+        }
         Disable(error[0] ? error : "the framegen failed");
         return -1;
+    }
+    if (began >= 0) {
+        BbHitch::Generation(began, out.batch_complete_fd >= 0 ? dup(out.batch_complete_fd) : -1);
     }
     ++ctx.frame;
     ++cycle;

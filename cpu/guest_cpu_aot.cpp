@@ -75,6 +75,7 @@ struct Thread {
     uintptr_t stack_top = 0;        // given by guest_cpu_thread_stack, or our own allocation
     uintptr_t own_stack = 0;
     size_t own_stack_size = 0;
+    size_t stack_size = 0;          // of the stack that ends at stack_top
     unsigned depth = 0;             // guest calls made by the host on this thread, nested
     // BB_AOT_TRACE: the last events of this thread, for the crash report.
     struct Event { uint32_t kind; uint64_t a, b, c; };
@@ -960,7 +961,7 @@ uint64_t guest_cpu_call_floats(uintptr_t fn, unsigned count, const uint64_t* arg
     } else {
         if (!t->stack_top) {
             t->stack_top = t->own_stack = AllocateStack(DefaultStack);
-            t->own_stack_size = DefaultStack;
+            t->stack_size = t->own_stack_size = DefaultStack;
         }
         sp = t->stack_top - StackHeadroom;
     }
@@ -1000,8 +1001,10 @@ uint64_t guest_cpu_call_floats(uintptr_t fn, unsigned count, const uint64_t* arg
     return result;
 }
 
-void guest_cpu_thread_stack(void* top, size_t) {
-    if (E.on) Current()->stack_top = reinterpret_cast<uintptr_t>(top) & ~uintptr_t(15);
+void guest_cpu_thread_stack(void* top, size_t size) {
+    if (!E.on) return;
+    Current()->stack_top = reinterpret_cast<uintptr_t>(top) & ~uintptr_t(15);
+    Current()->stack_size = size > 16 ? size - 16 : 0;
 }
 
 void guest_cpu_set_gs(void* base) {
@@ -1107,6 +1110,17 @@ int guest_cpu_handle_fault(int sig, siginfo_t* info, void* ucontext) {
 }
 
 int guest_cpu_is_native(void) { return 0; }
+
+int guest_cpu_watch(GuestWatch* watch) {   // Great-One
+    if (!E.on || !self || !self->s || !self->stack_top || !self->stack_size) return 0;
+    const auto* funcs = static_cast<const GranRec*>(dlsym(E.so, "bbr_funcs"));
+    const auto* count = static_cast<const uint64_t*>(dlsym(E.so, "bbr_func_count"));
+    static_assert(sizeof(GranRec) == sizeof(uint32_t[4]));
+    if (!funcs || !count) return 0;
+    *watch = {.rsp = &self->s->gregs[RSP], .rip = &self->s->rip, .stack_top = self->stack_top, .stack_size = self->stack_size,
+              .funcs = reinterpret_cast<const uint32_t (*)[4]>(funcs), .func_count = *count};
+    return 1;
+}
 
 int guest_cpu_hook(uintptr_t address, size_t, GuestHook hook) {
     if (InstallSlot(address, hook, nullptr, nullptr)) return 1;  // a native hook site: no code is written

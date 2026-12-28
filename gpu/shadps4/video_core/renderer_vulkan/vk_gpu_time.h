@@ -3,8 +3,7 @@
 // begins and one where it ends (four a frame), read some frames later. What another process or frame generation runs
 // between two submissions is not in it.
 //
-// Used by the game's pace (bbport_steady.h: how many frames a second the GPU can make) and by the trial of the ways to
-// record a frame (bbport_gpu_trial.h). The kernel's own figures are no substitute: on a Galaxy S25 Ultra an app read a load of
+// Used by the log (bbport_hitch.h) and by the trial of the ways to record a frame (bbport_gpu_trial.h). The kernel's own figures are no substitute: on a Galaxy S25 Ultra an app read a load of
 // 27 to 97 % on one day and 0 on another. BB_GPU_TIME=0: off.
 #pragma once
 

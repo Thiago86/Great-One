@@ -240,6 +240,12 @@ void runtime_savedata_configure(const char *title);
 uintptr_t runtime_savedata_resolve(const char *name);
 void runtime_savedata_report(void);
 void runtime_thread_attach_host(const char *name);
+/* Great-One (runtime_mainrec.c): what the game's main thread runs, for the log. Start: on that thread, before it enters the game. Frame:
+ * one was submitted, `drop` when the log has a line for it. */
+void runtime_mainrec_start(const unsigned char *image, uint64_t image_size);
+void runtime_mainrec_frame(uint64_t start_ns, uint64_t end_ns, uint64_t period_ns, int drop);
+/* Great-One (probe.c): the name of the import whose address the loader wrote at image offset `target`, or NULL. */
+const char *runtime_import_at(uint64_t target);
 /* Great-One (runtime_code.c): the code of the loaded libraries named (file names, up to a NULL) goes into memory of the process's own. */
 void runtime_code_keep(const char *const *names);
 #endif

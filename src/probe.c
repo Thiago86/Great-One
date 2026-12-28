@@ -59,6 +59,13 @@ typedef struct { uint64_t address, size, flags; } Segment;
 typedef struct { uint64_t target, kind, value, addend; } Reloc;
 static char (*names)[128];
 static uint64_t import_count;
+static const Reloc *import_relocs; /* Great-One: runtime_import_at's */
+static uint64_t import_reloc_count;
+const char *runtime_import_at(uint64_t target) {
+    for (uint64_t i = 0; i < import_reloc_count; ++i)
+        if (import_relocs[i].kind && import_relocs[i].target == target) return names[import_relocs[i].value];
+    return NULL;
+}
 static unsigned char *image;
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
@@ -1051,6 +1058,7 @@ int main(int argc, char **argv) {
         }
         memcpy(image + relocs[i].target, &value, 8);
     }
+    import_relocs = relocs; import_reloc_count = nr;
     runtime_net_image_mapped(image, size); /* online modules that read the original code */
     for (int i=0;i<patch_count;++i) apply_patches(patch_files[i], segments, ns, relocs, nr);
     if (!cpu_only) {
@@ -1108,6 +1116,7 @@ int main(int argc, char **argv) {
         const char *driver=getenv("BB_VULKAN_DRIVER"), *slash=driver ? strrchr(driver,'/') : NULL;
         const char *const libraries[]={"libbbgpu.so","libbbcpu.so","bb-probe","libc++_shared.so",slash ? slash+1 : "",NULL};
         runtime_code_keep(libraries);
+        runtime_mainrec_start(image,size);
     }
 #endif
     runtime_net_start(); /* online sessions start with the game */
