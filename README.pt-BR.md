@@ -68,7 +68,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
 | Texturas com pouca memória | Corrigido na versão 12: nenhuma recarga por falta de memória em 8 minutos |
 | Versão 16 | Pior que a 15: lenta e com rastros na imagem. O ritmo novo fazia até três quadros gerados seguidos com o chip gráfico já atrasado, e uma opção com nome confuso fez ele voltar a ampliar a imagem. As duas coisas saíram na 17 |
-| Versão 17 | Por enquanto, testada só no computador |
+| Versão 17 | Não abria: o APK levava um programa que precisava de uma função que o APK não tinha. Corrigido na 18, e a montagem agora confere isso |
+| Versão 18 | Por enquanto, testada só no computador |
 
 ### Os ajustes que usamos
 
@@ -121,7 +122,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 17 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 18 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -156,7 +157,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 17 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 18 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -165,6 +166,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **18** | 28/12/2026 | A versão 17, agora abrindo |
 | **17** | 28/12/2026 | O ritmo dos quadros volta a ser o da 15, e o calor não muda mais o limite de FPS; memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; opções de teste em português; o log diz o que cada quadro demorado estava fazendo |
 | **16** | 28/12/2026 | Mais quadros gerados quando um do jogo atrasa; etapas de desenho inteiras desde o início. Deixou o jogo lento no S25 Ultra: use a 17 |
 | **15** | 25/12/2026 | 60 na tela quando o celular esquenta (20 × 3), etapas de desenho inteiras, o log mostra o que mais gasta energia |
@@ -175,7 +177,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 17 usam a base 2.5.1 (branches de `versao-12` a `versao-17`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 18 usam a base 2.5.1 (branches de `versao-12` a `versao-18`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 

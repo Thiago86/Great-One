@@ -68,7 +68,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Returning to a lamp | The game closed once; cause not found |
 | Textures with little memory | Fixed in version 12: none reloaded for lack of memory in 8 minutes |
 | Version 16 | Worse than 15: slow, with ghosts in the picture. Its new pace made up to three generated frames in a row for a GPU that was already late, and an option with a confusing name made the GPU enlarge the picture again. Both are gone in version 17 |
-| Version 17 | Tested on a computer only so far |
+| Version 17 | Did not open: its APK carried a program that needed a function the APK did not have. Fixed in 18, and the build now checks for it |
+| Version 18 | Tested on a computer only so far |
 
 ### The settings we use
 
@@ -121,7 +122,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 17 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 18 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -156,7 +157,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 17 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 18 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
@@ -165,6 +166,7 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
+| **18** | Dec 28, 2026 | Version 17, and it opens |
 | **17** | Dec 28, 2026 | The pace of the frames is version 15's again, and heat no longer changes the FPS limit; memory work in small steps and the game's code kept in memory, both from our Bonfire build; test options in Portuguese; the log says what each long frame was doing |
 | **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 17 |
 | **15** | Dec 25, 2026 | 60 on the screen when the phone gets hot (20 × 3), drawing steps in one piece, the log shows what else uses energy |
@@ -175,7 +177,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 17 are based on 2.5.1 (branches `versao-12` to `versao-17`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 18 are based on 2.5.1 (branches `versao-12` to `versao-18`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 
