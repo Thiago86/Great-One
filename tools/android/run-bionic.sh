@@ -296,6 +296,20 @@ if [ -z "${BB_STAGING_KEEP_MB:-}" ]; then
 fi
 export BB_STAGING_KEEP_MB
 echo "Upload memory: $BB_STAGING_KEEP_MB MB kept"
+# Memory work in small steps (small_steps, on by default; from our Dark Souls 3 build in Bonfire): a frame that had to move,
+# share or give back a lot of memory at once was a long one. On: copies of game memory go back 16 MB a submission at most
+# (BB_VRAM_RETURN_STEP_MB) and are packed together in small steps, from 192 MB of holes on (BB_ARENA_REPACK_MB); a new area's
+# memory is shared with the GPU over several frames (BB_UMA_PROMOTE_MS); a thread of its own frees GPU memory (BB_REAPER);
+# small images share blocks of 16 MB instead of 64 (BB_VMA_BLOCK_MB); the game's code stays in memory of its own, where Android
+# cannot drop it when memory is short (BB_CODE_KEEP, src/runtime_code.c); and no draw is prepared that the GPU thread has
+# passed (BB_PREP_SKIP_PASSED). bionic-local.sh can set each of them.
+if [ "$(setting small_steps)" = 0 ]; then
+    export BB_VRAM_RETURN_STEP_MB=0 BB_UMA_PROMOTE_MS=0 BB_REAPER=0 BB_CODE_KEEP=0
+    echo "Memory work in small steps: off"
+else
+    export BB_ARENA_REPACK_MB=${BB_ARENA_REPACK_MB:-192} BB_VMA_BLOCK_MB=${BB_VMA_BLOCK_MB:-16} BB_PREP_SKIP_PASSED=${BB_PREP_SKIP_PASSED:-1}
+    echo "Memory work in small steps: on"
+fi
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows
 # the temperature, and BB_GPU_FLOOR=0 turns it off. Turnip has no such extension: BB_GPU_FLOOR set here
 # (100: max, 1-99: percent) becomes TU_KGSL_PWR_CONSTRAINT, which only a Turnip built with

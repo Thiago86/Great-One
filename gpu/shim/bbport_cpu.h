@@ -28,7 +28,9 @@ inline void Pause() {
 #if defined(__x86_64__)
     __builtin_ia32_pause();
 #elif defined(__aarch64__)
-    asm volatile("yield");
+    // Great-One: ISB instead of YIELD. On cores without SMT (every phone) YIELD does nothing and the loop runs at full
+    // width; ISB holds the front end for a few tens of cycles: the same wait with far fewer instructions.
+    asm volatile("isb");
 #endif
 }
 

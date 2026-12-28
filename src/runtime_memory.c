@@ -1817,6 +1817,28 @@ static void copy_granule(unsigned char *dst, uint64_t gs, uint64_t len) {
         at=end;
     }
 }
+/* Great-One: the granule's data pages into RAM (and into the backing view) before anything is frozen; reads only, holes left
+ * alone. On a phone whose swap holds part of the game's memory the copy above read them back from there with the
+ * game's writers frozen and the runtime lock held. No lock needed: the backing view stays mapped, and a page the game
+ * releases meanwhile reads as zeros. */
+static void prefault_pages(uint64_t gs, uint64_t len) {
+    const uint64_t ge=gs+len;
+    if (!backing_base) return;
+    for (uint64_t at=gs;at<ge;) {
+        const off_t data=lseek(pool_fd,(off_t)at,SEEK_DATA);
+        if (data<0 || (uint64_t)data>=ge) return;
+        const off_t hole=lseek(pool_fd,data,SEEK_HOLE);
+        const uint64_t end=hole<0 || (uint64_t)hole>ge ? ge : (uint64_t)hole;
+        for (uint64_t p=(uint64_t)data;p<end;p+=4096) (void)*(const volatile unsigned char *)(backing_base+p);
+        at=end;
+    }
+}
+void runtime_memory_prefault(uint64_t phys, uint64_t size) {
+    if (!__atomic_load_n(&granule_fd,__ATOMIC_ACQUIRE) || !size || phys>=POOL_SIZE) return;
+    const uint64_t end=size<POOL_SIZE-phys ? phys+size : POOL_SIZE;
+    for (uint64_t g=phys/granule_size;g<=(end-1)/granule_size;++g)
+        if (uma_fd(g)<0) prefault_pages(g*granule_size,uma_end(g)-g*granule_size);
+}
 static void hand_back(uint64_t gs, uint64_t len, int fd) {
     close(fd);
     if (granule_release) granule_release(gs,len);
@@ -1847,6 +1869,7 @@ static int promote_granule(uint64_t g) {
     /* populated now: the writers are not frozen while its pages are faulted in */
     unsigned char *scratch=mmap(NULL,len,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_POPULATE,fd,0);
     if (scratch==MAP_FAILED) { hand_back(gs,len,fd); UMA_ADD(promotion_failures,1); return 0; }
+    prefault_pages(gs,len); /* Great-One */
     /* The runtime lock, and the pages frozen, unless a kernel write is landing in them: that one is
      * waited for (without the lock: it needs none), as long as UMA_IO_WAIT_NS. */
     const uint64_t deadline=runtime_wait_clock()+UMA_IO_WAIT_NS;
@@ -2437,6 +2460,7 @@ void runtime_memory_report(void) { puts("Runtime: Windows direct-memory backend 
 int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t, uint64_t), void (*release)(uint64_t, uint64_t), uint64_t granule) {
     (void)alloc; (void)release; (void)granule; return -1;
 }
+void runtime_memory_prefault(uint64_t phys, uint64_t size) { (void)phys; (void)size; }
 int runtime_memory_promote(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 int runtime_memory_granule_shared(uint64_t phys) { (void)phys; return 0; }
 void runtime_memory_uma_stats(RuntimeUmaStats *out) { memset(out,0,sizeof(*out)); }

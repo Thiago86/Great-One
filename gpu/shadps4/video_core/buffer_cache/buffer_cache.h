@@ -6,6 +6,7 @@
 #include "bbport_copy.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <stop_token>
@@ -370,6 +371,14 @@ private:
     /// BB_UMA_DEMOTE_DYNAMIC_PCT (0: any idle granule; N: only those with N % of their blocks dynamic),
     /// BB_UMA_REPROMOTE_S (30: no promotion of a demoted granule for so long).
     static bool UmaDemoteEnabled();
+    /// Great-One (BB_UMA_PROMOTE_MS): whether the granule a binding asks for waits for a later frame (the binding takes copy
+    /// mode's path meanwhile). Sharing one stops this thread for about 5 ms, longer when the phone is short of memory, and a new area
+    /// asks for many in the same frame. A helper thread gets it ready first (its pages in RAM, a granule's memory made);
+    /// then it is shared within the frame's budget. More than UmaMaxWaiting at once is a level load: shared at once, as before.
+    bool UmaPutOff(u64 granule_index);
+    void UmaNotePromotion(std::chrono::steady_clock::duration took);
+    static u64 UmaPromoteBudgetNs();
+    void UmaPreparerLoop(std::stop_token stop);
     static u32 UmaDemoteIdleSeconds();
     static u32 UmaDemoteDynamicPercent();
     static u32 UmaRepromoteSeconds();
@@ -482,17 +491,18 @@ private:
     /// bbport: BoundRecently, or used in the last 2 s (CompactResidency).
     [[nodiscard]] bool RecentCopy(u64 block, u32 now) const;
     /// bbport: chunks without blocks for 5 s go back to the driver.
+    /// Great-One: up to two of them only after 20 s: a chunk was freed and another made seconds later.
     void FreeEmptyResidencyChunks(u32 now);
     /// bbport arena repack (BB_ARENA_REPACK; on with BB_UMA): with BB_ARENA_REPACK_MB (128) of free
     /// slots or over a quarter of the residency free, the VRAM copies of the emptiest chunk move into
     /// free slots of fuller ones (a GPU copy before the next submission, then the sparse rebind, in
     /// stream order: SubmitPendingArenaBinds), at most BB_ARENA_REPACK_MBPS (32) a second; the emptied
     /// chunk goes back to the driver (FreeEmptyResidencyChunks). Copies in use and copies with GPU data
-    /// move as well (their bytes are copied), unlike CompactResidency's returns. Once a second.
+    /// move as well (their bytes are copied), unlike CompactResidency's returns.
+    /// Great-One: a small step at a time (it was one batch a second, up to 2048 blocks bound one by one), neighbouring blocks
+    /// to neighbouring slots (BbRepack::Plan), 10 s between chunks. With BB_ARENA_REPACK_MB set, from that much free on.
     void RepackResidency(u32 now);
     [[nodiscard]] static bool RepackEnabled();
-    /// A free slot outside `source` (the fullest chunk's first, then the current chunk's tail).
-    std::optional<std::pair<vk::DeviceMemory, u64>> RepackSlot(VkDeviceMemory source);
     /// A transfer buffer over residency chunk `memory` (made once; null when the driver refuses).
     vk::Buffer RepackHelper(VkDeviceMemory memory);
     struct RepackMove {
@@ -500,13 +510,22 @@ private:
         u64 arena_offset;
         vk::Buffer helper; ///< the new slot's chunk
         u64 helper_offset;
+        u64 size; ///< Great-One: a run of blocks (it was always one)
     };
     /// Records and submits the copies of a batch (before_submit, right before its binds).
     void SubmitRepackCopies(const std::vector<RepackMove>& moves, u64 value);
     std::vector<RepackMove> repack_moves; ///< for the next submission
     std::unordered_map<VkDeviceMemory, vk::Buffer> repack_helpers;
     VkDeviceMemory repack_source = VK_NULL_HANDLE;
-    u32 repack_second = 0;
+    /// Great-One: 10 steps a second at most, each at most a 10th of BB_ARENA_REPACK_MBPS and RepackBinds binds (the binds wait for
+    /// the submission before, the next submission for them: 48 of them are about 1 ms).
+    static constexpr u64 RepackStepsPerSecond = 10;
+    static constexpr std::size_t RepackBinds = 48;
+    u64 repack_tick = ~0ULL; ///< the submission RepackResidency last looked in
+    std::chrono::steady_clock::time_point repack_next{};
+    u32 repack_pause_second = 0;  ///< a chunk was emptied, or a new one made: no other is chosen for 10 s
+    std::vector<u64> repack_live; ///< the source's blocks as last listed, ascending
+    std::size_t repack_live_at = 0;
     bool repack_off = false; ///< the driver refused a helper buffer: no repack
     std::mutex repack_mutex; ///< the copy submissions' pool (before_submit runs on the submit thread)
     vk::CommandPool repack_pool{};
@@ -789,6 +808,8 @@ private:
     /// bbport: one block of memory every evicted block is bound to instead of being unbound
     /// (EvictVramBlock, BB_VRAM_COPY_QUEUE); allocated the first time, freed with the cache.
     vk::DeviceMemory evicted_memory{};
+    /// Great-One: its size: a run of evicted blocks up to this long is one bind (it was one block, and one bind for each).
+    static constexpr u64 EvictedBytes = 4_MB;
     /// bbport BB_VRAM_COPY_QUEUE: the VRAM copies in the order they were made (bound to a slot).
     /// An entry is live while copy_fifo_seq[block] == seq and the block still has its copy; an
     /// entry left by a block that went by another path (unmap, compaction) or was bound again
@@ -798,7 +819,30 @@ private:
         u32 seq;
     };
     std::deque<CopyEntry> copy_fifo;
-    std::vector<u32> copy_fifo_seq; ///< per block: seq of its live entry, 0 none
+    /// Great-One: a table of zeroes that takes memory page by page as it is written. One u32 for each block of the 40-bit space is
+    /// 256 MiB: a vector wrote all of it at start, and Android then kept it in the swap space, which was full while playing.
+    class ZeroTable {
+    public:
+        ZeroTable() = default;
+        ~ZeroTable();
+        ZeroTable(const ZeroTable&) = delete;
+        ZeroTable& operator=(const ZeroTable&) = delete;
+        void Make(u64 count);
+        [[nodiscard]] bool empty() const noexcept {
+            return count == 0;
+        }
+        [[nodiscard]] u64 size() const noexcept {
+            return count;
+        }
+        u32& operator[](u64 index) noexcept {
+            return data[index];
+        }
+
+    private:
+        u32* data = nullptr;
+        u64 count = 0;
+    };
+    ZeroTable copy_fifo_seq; ///< per block: seq of its live entry, 0 none
     u32 copy_fifo_next = 0;
     bool copy_fifo_draining = false;    ///< over the cap: returning down to the low-water mark
     bool copy_fifo_logged = false;
@@ -844,6 +888,21 @@ private:
     u64 max_arena_bytes{}; ///< the largest sparse buffer the driver was seen to create
     u32 blocks_per_arena_page{};
     u32 blocks_per_arena_page_shift{};
+    /// Great-One: granules waiting to be shared (UmaPutOff), all under uma_promote_mutex.
+    static constexpr std::size_t UmaMaxWaiting = 12;
+    struct UmaWaiting {
+        u64 granule = 0; ///< direct memory address / granule size
+        u32 asked = 0;   ///< the frame a binding first asked for it in
+        u32 last = 0;    ///< ... and the last one
+        std::shared_ptr<std::atomic<bool>> ready; ///< the helper thread is done with it
+    };
+    std::mutex uma_promote_mutex;
+    std::vector<UmaWaiting> uma_waiting;
+    u32 uma_promote_frame = 0;
+    u64 uma_promote_spent_ns = 0;
+    std::deque<std::pair<u64, std::shared_ptr<std::atomic<bool>>>> uma_prepare_queue;
+    std::condition_variable_any uma_prepare_wake;
+    std::jthread uma_preparer;
     /// bbport BB_UMA: the demotion thread; last, so it stops first.
     std::mutex uma_demoter_mutex;
     std::condition_variable_any uma_demoter_wake;

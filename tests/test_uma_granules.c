@@ -780,6 +780,36 @@ static void demotion(void) {
     fprintf(stderr,"uma test: demotion: %" PRIu64 " demotions (%" PRIu64 " released), %.2f ms longest freeze\n",
             demote_stats_now().demotions,demote_stats_now().released,(double)demote_stats_now().demote_ns_max/1e6);
 }
+/* Great-One: runtime_memory_prefault only reads what is there: holes stay holes, data and later promotions are as without it. */
+static uint64_t resident_pages(const unsigned char *at, uint64_t size) {
+    unsigned char *in=malloc(size/4096);
+    uint64_t n=0;
+    CHECK(in && mincore((void *)at,size,in)==0);
+    for (uint64_t i=0;i<size/4096;++i) n+=in[i]&1;
+    free(in);
+    return n;
+}
+static void prefault(void) {
+    const uint64_t phys=alloc_direct(2*gsz);
+    unsigned char *a=map_at(phys,2*gsz,3), *back=runtime_memory_backing_pointer(phys);
+    CHECK(resident_pages(back,2*gsz)==0);
+    a[0]=0x31; a[5*4096+7]=0x32; a[gsz+9*4096]=0x33;
+    CHECK(resident_pages(back,2*gsz)==3);
+    runtime_memory_prefault(phys+100,2*gsz-200);
+    CHECK(resident_pages(back,2*gsz)==3 && !runtime_memory_granule_shared(phys) && a[0]==0x31 && a[5*4096+7]==0x32);
+    CHECK(runtime_memory_promote(phys,gsz)==1 && gpu_view(phys)[0]==0x31 && gpu_view(phys)[5*4096+7]==0x32 && !gpu_view(phys)[4096]);
+    runtime_memory_prefault(phys,2*gsz); /* a shared granule is left alone */
+    runtime_memory_prefault(phys,0); runtime_memory_prefault(UINT64_MAX,gsz);
+    CHECK(a[gsz+9*4096]==0x33 && resident_pages(back+gsz,gsz)==1);
+    CHECK(release_direct(phys,2*gsz)==0);
+}
+typedef struct { uint64_t phys, size; volatile int *stop; uint64_t rounds; } Prefaulter;
+static void *prefault_thread(void *p) {
+    Prefaulter *f=p;
+    while (!*f->stop) { runtime_memory_prefault(f->phys,f->size); ++f->rounds; }
+    return NULL;
+}
+
 /* Writers on two aliases and kernel reads, granules promoted and demoted back and forth: no write lost. */
 static void demotion_hammer(void) {
     const uint64_t half=gsz*4>4*MIB ? gsz*4 : 4*MIB, region=2*half, phys=alloc_direct(region), granules=region/gsz;
@@ -799,8 +829,10 @@ static void demotion_hammer(void) {
     volatile int stop=0;
     Writer w0={a,pages,0,2,&stop,expected,0}, w1={b,pages,1,2,&stop,expected,0};
     Reader r={a+half,half,fd,&stop,0,0};
-    pthread_t t0,t1,t2;
-    CHECK(pthread_create(&t0,NULL,writer,&w0)==0 && pthread_create(&t1,NULL,writer,&w1)==0 && pthread_create(&t2,NULL,reader,&r)==0);
+    Prefaulter pf={phys,region,&stop,0};
+    pthread_t t0,t1,t2,t3;
+    CHECK(pthread_create(&t0,NULL,writer,&w0)==0 && pthread_create(&t1,NULL,writer,&w1)==0 && pthread_create(&t2,NULL,reader,&r)==0 &&
+          pthread_create(&t3,NULL,prefault_thread,&pf)==0);
     usleep(20000);
     const RuntimeUmaDemoteStats d0=demote_stats_now();
     uint64_t promoted=0, demoted=0, refused=0;
@@ -816,7 +848,7 @@ static void demotion_hammer(void) {
     }
     usleep(20000);
     stop=1;
-    CHECK(pthread_join(t0,NULL)==0 && pthread_join(t1,NULL)==0 && pthread_join(t2,NULL)==0);
+    CHECK(pthread_join(t0,NULL)==0 && pthread_join(t1,NULL)==0 && pthread_join(t2,NULL)==0 && pthread_join(t3,NULL)==0 && pf.rounds>0);
     CHECK(r.short_reads==0 && r.reads>0 && !refused);
     uint64_t lost=0;
     unsigned char *backing=runtime_memory_backing_pointer(phys);
@@ -876,6 +908,7 @@ int main(int argc, char **argv) {
     chaos();
     compaction();
     demotion();
+    prefault();
     demotion_hammer();
     RuntimeUmaStats s=stats();
     fprintf(stderr,"uma test: ok (granule %" PRIu64 " KiB: %" PRIu64 " promotions, %" PRIu64 " failures, %" PRIu64 " exec / %" PRIu64 " busy refusals)\n",
