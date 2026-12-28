@@ -36,6 +36,7 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Etapas vazias fora.** O jogo pede uns 12 desenhos sem destino por quadro, e cada um custava ao chip gráfico uma etapa que não desenhava nada. Elas somem, e os comandos do quadro vão em poucos blocos em vez de 20.
 - **60 firmes na tela.** Com a geração de quadros em 2×, a tela recebia exatamente dois quadros para cada um do jogo. No celular quente cada um leva uns 35 ms e só vale 33, então a cada segundo, mais ou menos, a tela ficava sem nada novo: 60, 57, 50, 60. Agora o app percebe quando um quadro vai atrasar, e a geração de quadros faz mais um para tapar o buraco. No nosso teste no computador, com o mesmo atraso, a tela passou de 57 quadros por segundo para 60. A geração de quadros precisa estar ligada.
 - **Menos quadros do próprio jogo quando o celular esquenta, aos poucos.** Perto do ponto em que o celular corta os próprios relógios, o jogo desce de 30 quadros até no mínimo 20, só o quanto o calor pedir, e a geração de quadros mantém a tela em 60. O jogo mantém a velocidade; os controles respondem um pouco mais tarde. Ele volta a subir conforme o celular esfria.
+- **Memória em passos pequenos.** Quando o jogo entrava numa área nova ou devolvia memória, o motor fazia tudo num quadro só. Num dos logs, as cópias voltavam em lotes de até 65 MB, 16 KB por vez. Agora ele faz um pouco por quadro, uma tarefa separada libera a memória, e o código do jogo fica na memória mesmo quando ela falta no celular. Na mesma sequência de teste no computador, a maior leva caiu de 7.756 trocas de memória para 289. Isso veio da nossa versão do Dark Souls 3 no Bonfire.
 - **Etapas de desenho inteiras.** As cópias do jogo cortavam a maior etapa de desenho em uns 27 pedaços por quadro, e a cada corte o chip gráfico tinha que guardar as camadas da imagem e carregar tudo de novo. Agora as cópias vão antes e a etapa fica inteira. Na versão 15 isso nunca ligou no S25 Ultra, porque o celular dizia ao app que o chip gráfico estava em 0% o tempo todo. Desde a versão 16 já começa ligado, e nos primeiros dois minutos o app compara os dois jeitos sozinho e fica com o que custa menos.
 - **Geração de quadros mais leve.** A busca de movimento usa o tamanho em que o jogo desenha a cena, e não um maior: a escala padrão passou de 0,75 para 0,60.
 - **Tela em 60 Hz sem a geração de quadros.** Antes ela ficava em 120 Hz sem necessidade.
@@ -45,10 +46,10 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Marcadores de travamento desligados.** O chip gráfico fazia de 1.450 a 2.580 anotações por quadro, só para investigar travamentos.
 - **Menos memória parada.** Em celulares com até 12 GB, até 320 MB de memória de carga sem uso voltam para o sistema.
 - **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
-- **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador. Desde a versão 15 ele também diz no que mais o celular está gastando energia: outros apps, rede, brilho da tela, acessórios USB, gravação de tela. Desde a versão 16 ele diz quantos quadros novos chegaram na tela e o que os atrasados estavam esperando, e o contador de FPS mostra o que a tela recebeu de verdade.
+- **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador. Desde a versão 15 ele também diz no que mais o celular está gastando energia: outros apps, rede, brilho da tela, acessórios USB, gravação de tela. Desde a versão 16 ele diz quantos quadros novos chegaram na tela e o que os atrasados estavam esperando, e o contador de FPS mostra o que a tela recebeu de verdade. Desde a versão 17, cada quadro que demorou demais tem uma linha dizendo o que ele estava fazendo.
 - **Teto para o relógio do processador: o S25 Ultra recusa.** Para os mesmos 29 FPS, ele gastou 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz, então valeria a pena segurar o relógio. Mas o sistema da Samsung recusou todos os caminhos que tentamos nas versões 13 e 14.
 
-A ampliação pela tela, os marcadores, os 60 firmes, os quadros a menos com o celular quente, as etapas inteiras e o teto do processador podem ser trocados em Menu → **Debug options**.
+A ampliação pela tela, os marcadores, os 60 firmes, os quadros a menos com o celular quente, a memória em passos pequenos, as etapas inteiras e o teto do processador podem ser trocados em Menu → **Debug options**.
 
 ## Testado no Galaxy S25 Ultra
 
@@ -68,7 +69,7 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Calor sem cooler | De 5 a 8 W até a versão 12, de 4 a 6 W na versão 15. O celular ainda baixa o relógio do chip gráfico depois de alguns minutos; continuamos trabalhando nisso |
 | Volta para a lâmpada | O jogo fechou uma vez; causa não encontrada |
 | Texturas com pouca memória | Corrigido na versão 12: nenhuma recarga por falta de memória em 8 minutos |
-| Versão 16 | Por enquanto, testada só no computador |
+| Versões 16 e 17 | Por enquanto, testadas só no computador |
 
 ### Os ajustes que usamos
 
@@ -121,7 +122,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 16 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 17 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -156,7 +157,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 16 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 17 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -165,6 +166,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **17** | 28/12/2026 | Memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; o log diz o que cada quadro demorado estava fazendo |
 | **16** | 28/12/2026 | 60 firmes: mais um quadro gerado quando um do jogo atrasa; com o celular quente os quadros do jogo descem aos poucos; etapas de desenho inteiras desde o início |
 | **15** | 25/12/2026 | 60 na tela quando o celular esquenta (20 × 3), etapas de desenho inteiras, o log mostra o que mais gasta energia |
 | **14** | 25/12/2026 | Nitidez sem cópias, etapas vazias fora, ritmo fixo de 24 FPS quando esquenta, geração de quadros mais leve |
@@ -174,7 +176,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 16 usam a base 2.5.1 (branches de `versao-12` a `versao-16`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 17 usam a base 2.5.1 (branches de `versao-12` a `versao-17`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 
@@ -182,6 +184,6 @@ Based on bbport by deadinside28 — https://github.com/deadinside28/bloodborne_p
 
 Port para Android de onde esta versão partiu: [Bloodborne-Android](https://github.com/ducvd89/Bloodborne-Android), de ducvd89.
 
-Também usamos [shadPS4](https://github.com/shadps4-emu/shadPS4), [ARM_bloodborne_pc](https://github.com/MaSieS4Fun/ARM_bloodborne_pc), [FEX-Emu](https://github.com/FEX-Emu/FEX), [fexdroid](https://github.com/cobrabm12/fexdroid), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [mesa-unified](https://github.com/whitebelyash/mesa-unified), os [drivers Turnip de StevenMXZ](https://github.com/StevenMXZ/Adreno-Tools-Drivers), [panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android), [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) (Qualcomm), [FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), [Bloodframe](https://github.com/ducvd89/bloodframe), [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) de PancakeTAS e o [fork do GameNative](https://github.com/Ragnarok93/lsfg-vk-android), MAKO FG de Eugenio Segala ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), sem uso comercial), [GoldHEN cheats](https://github.com/GoldHEN/GoldHEN_Cheat_Repository), [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) de MikeTat1988, [BBSC](https://github.com/CLSAMG22/BBSC) e [droogie/bbhost](https://github.com/droogie/bbhost). Os servidores online são do [Seamless Hunt](https://seamlesshunt.com) e do [The Hunter's Dream](https://thehuntersdream.com), que não têm ligação com este app.
+Também usamos [shadPS4](https://github.com/shadps4-emu/shadPS4), [ARM_bloodborne_pc](https://github.com/MaSieS4Fun/ARM_bloodborne_pc), [FEX-Emu](https://github.com/FEX-Emu/FEX), [fexdroid](https://github.com/cobrabm12/fexdroid), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [mesa-unified](https://github.com/whitebelyash/mesa-unified), os [drivers Turnip de StevenMXZ](https://github.com/StevenMXZ/Adreno-Tools-Drivers), [panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android), [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) (Qualcomm), [FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), [Bloodframe](https://github.com/ducvd89/bloodframe), [Bonfire](https://github.com/dfdx047/bonfire) e [ds3-recomp](https://github.com/Lazaer-YZY/ds3-recomp) (a base da nossa versão do Dark Souls 3), [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) de PancakeTAS e o [fork do GameNative](https://github.com/Ragnarok93/lsfg-vk-android), MAKO FG de Eugenio Segala ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), sem uso comercial), [GoldHEN cheats](https://github.com/GoldHEN/GoldHEN_Cheat_Repository), [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) de MikeTat1988, [BBSC](https://github.com/CLSAMG22/BBSC) e [droogie/bbhost](https://github.com/droogie/bbhost). Os servidores online são do [Seamless Hunt](https://seamlesshunt.com) e do [The Hunter's Dream](https://thehuntersdream.com), que não têm ligação com este app.
 
 Licença [GPL-3.0-or-later](LICENSE), com os [termos adicionais](ADDITIONAL_TERMS.md) do bbport (veja [NOTICE](NOTICE)); avisos de terceiros em [THIRD_PARTY_LICENSES.txt](tools/android/frontend/THIRD_PARTY_LICENSES.txt). Sem ligação com a Sony Interactive Entertainment, a FromSoftware, a Samsung, a Qualcomm, a Valve ou os desenvolvedores do Lossless Scaling.
