@@ -25,7 +25,12 @@ void GpuTime::Init(const Instance& instance, Scheduler& game) {
     if (instance_ptr || (env && env[0] == '0')) {
         return;
     }
-    if (instance.GetPhysicalDevice().getProperties().limits.timestampPeriod <= 0.0f) {
+    const vk::PhysicalDevice physical = instance.GetPhysicalDevice();
+    const auto families = physical.getQueueFamilyProperties();
+    const u32 family = instance.GetGraphicsQueueFamilyIndex();
+    if (physical.getProperties().limits.timestampPeriod <= 0.0f || family >= families.size() ||
+        families[family].timestampValidBits < 36 || !instance.IsHostQueryResetSupported()) {
+        std::printf("GPU time: not known (this driver has no timestamps for it)\n");
         return;
     }
     instance_ptr = new GpuTime(instance, game);

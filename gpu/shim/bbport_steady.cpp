@@ -77,7 +77,8 @@ struct Present {
     std::deque<Cycle> cycles; ///< handed over, not known to be complete
     std::deque<Work> works;
     double generation_ms = 0;
-    bool blind = false; ///< the kernel does not say when a fence was signalled
+    int unknown = 0;    ///< fences in a row the kernel said nothing of
+    bool blind = false; ///< it never does
     std::array<double, 256> latches{};
     std::uint64_t latch_count = 0;
     std::uint64_t compile_ns = 0, waited_ns = 0, idle_ns = 0, uploads = 0; ///< at the last frame (long frames)
@@ -116,7 +117,8 @@ void Learn(Present& p) {
         if (at == 0 && p.cycles.size() < 8) {
             break;
         }
-        if (at < 0 && !p.blind) {
+        p.unknown = at < 0 ? p.unknown + 1 : 0;
+        if (p.unknown >= 20 && !p.blind) {
             p.blind = true;
             std::printf("Steady pace: off (this phone's kernel does not say when the GPU was done with a frame)\n");
             std::fflush(stdout);

@@ -87,7 +87,8 @@ public:
 
     /// The first of the frames handed over with Handed was complete on the GPU at `ms`; `started`: Next's time then.
     void Ready(double started, double ms) {
-        delay += (std::clamp(ms - started, 0.0, 120.0) - delay) * 0.25;
+        ms = std::max(ms, started); // a fence the driver had complete already may carry any time
+        delay += (std::min(ms - started, 120.0) - delay) * 0.25;
         if (prev_ready > 0) {
             const double took = ms - prev_ready;
             if (took > 5 && took < 100) {
