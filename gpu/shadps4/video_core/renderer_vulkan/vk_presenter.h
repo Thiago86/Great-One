@@ -134,12 +134,12 @@ private:
     /// Acquires a swapchain buffer (it becomes the current one), records the blit of the source into
     /// it plus the overlay and queues it; false when there is no buffer (the frame is skipped).
     bool SubmitToSwapchain(const PresentSource& source);
-    /// Hands the current swapchain buffer to the app.
-    bool SendToApp();
+    /// Hands the current swapchain buffer to the app. `keep` (Great-One): Swapchain::CopyLastFence is asked next.
+    bool SendToApp(bool keep = false);
 #ifdef __ANDROID__
     /// Lossless Scaling frame generation for one real frame: queues it and its generated frames and
-    /// hands them to the app in order, spaced. False: not done (frame generation failed), present
-    /// the frame as usual.
+    /// hands them to the app in order: at once, as many as the display has refreshes for (Great-One,
+    /// bbport_steady.h), or spaced. False: not done (frame generation failed), present the frame as usual.
     bool PresentWithLsfg(Frame* frame, u64 latency_id);
     /// Follows the app's live Lossless Scaling settings (bb_lsfg_state.h): called at the start of
     /// every present, between two frames, it looks at the state file at most every 250 ms and applies
@@ -152,8 +152,6 @@ private:
     void ApplyLsfgState(const BbLsfgState::State& next);
     /// Great-One: the new state runs, or is off: the output follows.
     void LsfgStateApplied();
-    /// Great-One: three frames for one could not be started: back to what the player asked for.
-    void LsfgFailedWhileHot();
     /// Tells the swapchain the multiplier that runs now (0: none): the buffer count and FIFO follow.
     void ApplyLsfgOutputMode();
     /// The game-frame bound (frames_cap) for what runs now.
@@ -188,8 +186,7 @@ private:
 #ifdef __ANDROID__
     // bbport: Lossless Scaling frame generation. Declared before the swapchain: the multiplier that
     // runs at start sets its first buffer count and presentation mode.
-    BbLsfgState::State lsfg_requested; ///< what was last applied: lsfg_asked, or x3 while the phone is hot (Great-One)
-    BbLsfgState::State lsfg_asked;     ///< what the state file last asked for
+    BbLsfgState::State lsfg_requested; ///< what was last applied
     BbLsfgState::Watcher lsfg_watch;
     std::unique_ptr<Lsfg> lsfg; ///< null: off, or it could not start / failed
     std::future<std::unique_ptr<Lsfg>> lsfg_coming; ///< Great-One: the next one, while it is being made
