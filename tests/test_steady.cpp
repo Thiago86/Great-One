@@ -193,6 +193,9 @@ int main() {
     assert(rule.Follows(1330) && rule.Next(1330) >= 2);
     assert(rule.Period(33.3) > 29.9 && rule.Period(33.3) < 34.7);
     assert(!rule.Follows(1800)); // silence
+    // Fences complete before the frame was even started, with times from long ago: as if they were complete at once.
+    for (int i = 0; i < 100; ++i) rule.Ready(2000 + 33.0 * i, i % 2 ? 5 : 0);
+    assert(rule.Delay() < 0.01 && std::abs(rule.FrameTime() - 33) < 0.01);
     rule.Restart();
     assert(!rule.Follows(1330) && rule.Next(1330) == 2);
     std::printf("steady: ok\n");
