@@ -32,12 +32,6 @@ int main(void) {
     assert(bb_present_send(sv[0], &mode, -1) == 0);
     assert(bb_present_recv(sv[1], &r, &fd, 0) == 0 && fd == -1);
     assert(r.type == BB_PRESENT_MODE && r.version == 3 && (r.flags & BB_PRESENT_FLAGS_KNOWN) == BB_PRESENT_FLAG_FIFO);
-    /* SHOWN carries a time where other messages have a size. */
-    bb_present_msg shown = bb_present_make(BB_PRESENT_SHOWN);
-    shown.frame = 1234567; bb_present_set_time(&shown, 0x123456789abcdef0ull);
-    assert(bb_present_send(sv[0], &shown, -1) == 0);
-    assert(bb_present_recv(sv[1], &r, &fd, 0) == 0 && fd == -1);
-    assert(r.type == BB_PRESENT_SHOWN && r.frame == 1234567 && bb_present_time(&r) == 0x123456789abcdef0ull);
     close(sv[0]);
     assert(bb_present_recv(sv[1], &r, &fd, 0) == -ECONNRESET);
     puts("bb_present_proto: ok");

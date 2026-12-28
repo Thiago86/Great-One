@@ -18,7 +18,6 @@
 #endif
 #include "bbport_display.h"
 #include "bbport_settings.h"
-#include "bbport_steady.h"
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -657,11 +656,8 @@ void FpsCounter() {
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoFocusOnAppearing);
     const auto& s = BbSettings::Get();
-    // Great-One: with frame generation, the new frames the display took in the last second (bbport_steady.h).
-    const float shown = BbSteady::ShownPerSecond();
-    const float frame_ms = shown > 0.0f ? 1000.0f / shown : frame_ms_avg;
     ImGui::Text(BbSettings::MenuText("%.0f FPS  %.1f ms  %s", "%.0f FPS  %.1f мс  %s"),
-                frame_ms > 0.0f ? 1000.0f / frame_ms : 0.0f, frame_ms,
+                frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f, frame_ms_avg,
                 s.upscaler == BbSettings::UpscalerFsr3     ? "FSR 3.1"
                 : s.upscaler == BbSettings::UpscalerFsr4   ? "FSR 4"
                 : s.upscaler == BbSettings::UpscalerFsr411 ? "FSR 4.1.1"

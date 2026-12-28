@@ -15,7 +15,6 @@
 #include <thread>
 
 #include "bb_present_proto.h"
-#include "bbport_steady.h"
 
 namespace BbPresent {
 
@@ -85,7 +84,7 @@ bool Client::Connect(u32 width, u32 height, u32 format, u32 count, bool fifo) {
     hello.height = height;
     hello.format = format;
     hello.count = count;
-    hello.flags = (fifo ? BB_PRESENT_FLAG_FIFO : 0) | (BbSteady::Wanted() ? BB_PRESENT_FLAG_SHOWN : 0);
+    hello.flags = fifo ? BB_PRESENT_FLAG_FIFO : 0;
     if (!SendRaw(&hello, -1)) {
         Disconnect();
         return false;
@@ -109,7 +108,6 @@ bool Client::Connect(u32 width, u32 height, u32 format, u32 count, bool fifo) {
         Disconnect();
         return false;
     }
-    told = (answer.flags & BB_PRESENT_FLAG_SHOWN) != 0;
     if ((answer.flags & BB_PRESENT_FLAGS_KNOWN) != hello.flags) {
         // Same protocol version, so the app knows the flag: it only answers what it will do.
         std::printf("Present: the app does not show frames the way asked (flags %#x, answered %#x)\n",
@@ -132,28 +130,23 @@ bool Client::SendRaw(const void* msg, int fence_fd) {
     return true;
 }
 
-bool Client::SetFifo(bool fifo, u32 frame_us) {
-    if (fifo == fifo_mode && frame_us == frame_time_us) {
+bool Client::SetFifo(bool fifo) {
+    if (fifo == fifo_mode) {
         return true;
     }
-    const bool said = fifo == fifo_mode;
     fifo_mode = fifo;
-    frame_time_us = frame_us;
     if (fd < 0) {
         return false;
     }
     bb_present_msg mode = bb_present_make(BB_PRESENT_MODE);
-    mode.flags = (fifo ? BB_PRESENT_FLAG_FIFO : 0) | (told ? BB_PRESENT_FLAG_SHOWN : 0);
-    mode.format = frame_us;
+    mode.flags = fifo ? BB_PRESENT_FLAG_FIFO : 0;
     std::scoped_lock lock{send_mutex};
     if (!SendRaw(&mode, -1)) {
         return false;
     }
-    if (!said) {
-        std::printf("Present: %s\n", fifo ? "VSync on (every frame shown for a refresh)"
-                                           : "VSync off (newest frame shown)");
-        std::fflush(stdout);
-    }
+    std::printf("Present: %s\n", fifo ? "VSync on (every frame shown for a refresh)"
+                                       : "VSync off (newest frame shown)");
+    std::fflush(stdout);
     return true;
 }
 
@@ -246,9 +239,6 @@ int Client::WaitRelease(Release& out, int timeout_ms) {
                 close(received_fd);
             }
             return -1;
-        }
-        if (msg.type == BB_PRESENT_SHOWN) { // Great-One: the display took a frame
-            BbSteady::Shown(msg.frame, bb_present_time(&msg));
         }
         if (msg.type != BB_PRESENT_RELEASE) {
             if (received_fd >= 0) {
