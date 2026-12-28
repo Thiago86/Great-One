@@ -389,11 +389,6 @@ if [ -n "$gpu_driver" ]; then
             if [ -f "$files/drivers/$gpu_driver/$driver_lib" ]; then
                 export BB_VULKAN_DRIVER="$files/drivers/$gpu_driver/$driver_lib"
                 echo "GPU driver: $gpu_driver (installed from a zip)"
-                # Turnip watches this file for options: the GPU trial (gpu/shim/bbport_gpu_trial.h) turns its tiles off and on
-                # in it. In a folder of its own, where nothing else wakes the driver's watcher.
-                if [ -z "${TU_DEBUG:-}" ] && mkdir -p "$base/driver-options" 2>/dev/null && : > "$base/driver-options/turnip"; then
-                    export TU_DEBUG_FILE="$base/driver-options/turnip"
-                fi
             else
                 echo "GPU driver $gpu_driver has no library: system driver"
             fi ;;
@@ -446,14 +441,17 @@ if [ "$(setting debug_shader_v2)" != 0 ]; then export BB_SHADER_V2=on; dbg_v2=on
 if [ "$(setting debug_frame_stats)" = 1 ]; then export BB_FRAME_STATS=1; dbg_stats=on; fi
 if [ "$(setting debug_gpu_profile)" = 1 ]; then export BB_GPU_PROFILE=1; dbg_profile=on
 else export BB_GPU_PROFILE=${BB_GPU_PROFILE:-sample}; fi # three samples of 3 s a session (vk_gpu_profiler.h)
-# The CPU's clock ceiling (gpu/shim/bbport_clock_cap.h): cpu_ceiling, on by default. Android 17 and newer.
-if [ "$(setting cpu_ceiling)" = 0 ]; then export BB_CPU_CAP=0; fi
-# 60 on the screen from 20 real frames while the phone is hot (gpu/shim/bbport_pace.h): heat_mode, on by default.
-if [ "$(setting heat_mode)" = 0 ]; then export BB_HEAT_MODE=0; fi
+# Two trials that are off unless bbport.ini asks for them, and in no menu: nothing changes the frame rate or the pace of the
+# frames unless the player does. cpu_ceiling=1: a ceiling on the CPU's clocks (gpu/shim/bbport_clock_cap.h), which the Galaxy S25
+# Ultra refuses; the search for a better hint to Android that came after the refusal gave another answer every time. heat_mode=1:
+# 20 real frames and two generated ones for each while the phone is hot (gpu/shim/bbport_pace.h).
+if [ "$(setting cpu_ceiling)" != 1 ]; then export BB_CPU_CAP=0; fi
+if [ "$(setting heat_mode)" != 1 ]; then export BB_HEAT_MODE=0; fi
 # Render passes that a copy would end stay whole, tried against the old way in the game (gpu/shim/bbport_gpu_trial.h):
 # whole_passes, on by default.
-if [ "$(setting whole_passes)" = 0 ]; then export BB_SPLIT_PASSES=0; fi
-echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, shader v2 $dbg_v2, frame stats $dbg_stats, GPU profile $dbg_profile"
+dbg_passes=on
+if [ "$(setting whole_passes)" = 0 ]; then export BB_SPLIT_PASSES=0; dbg_passes=off; fi
+echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, whole drawing steps $dbg_passes, shader v2 $dbg_v2, frame stats $dbg_stats, GPU profile $dbg_profile"
 # ---- Online play ----
 # The app (OnlineSettings.java, Menu -> Online) passes BB_ONLINE=1 and the chosen pool's variables in this process's environment
 # (BB_NET_GEN=20, BB_NET_DEVICE_ID, BB_USER_NAME, BB_ONLINE_LOG=1 for the detailed log, BB_NET_BACKEND=thd for The Hunter's Dream, BB_SHADNET_* / BB_BBSC / BB_COMMUNITY_SERVER for Seamless Hunt,
