@@ -34,10 +34,8 @@ This is our version, changed since December 2026 from another project ([credits]
 
 - **Sharpening without copies.** With GSR 2, the whole frame was written to memory four times until it was sharpened and ready. Now it is written once. In 24 frames compared on a computer, with sharpness at 0.60, no color changed by more than 1 level in 255.
 - **No empty passes.** The game asks for about 12 draws a frame that go nowhere, and each one cost the GPU a pass that drew nothing. They are gone, and a frame's commands go out in a few blocks instead of 20.
-- **A steady 60 on the screen.** With frame generation at 2×, the screen got exactly two frames for each of the game's. On a hot phone one takes about 35 ms and is worth 33, so every second or so the screen had nothing new: 60, 57, 50, 60. Now the app sees when a frame is going to be late, and frame generation makes one more to fill the gap. In our test on a computer, with the same delay, the screen went from 57 frames a second to 60. Frame generation has to be on.
-- **Fewer frames of the game's own when the phone gets hot, little by little.** Close to the point where the phone cuts its own clocks, the game goes from 30 frames down to 20 at the least, only as far as the heat asks for, and frame generation keeps the screen at 60. The game keeps its speed; the controls answer a little later. It goes back up as the phone cools.
 - **Memory work in small steps.** When the game entered a new area or gave memory back, the engine did all of it in one frame. In one log, copies went back in batches of up to 65 MB, 16 KB at a time. Now it does a little per frame, a separate task frees memory, and the game's code stays in memory when the phone runs short of it. With the same test sequence on a computer, the largest batch went from 7,756 memory changes to 289. This comes from our Dark Souls 3 build in Bonfire.
-- **Drawing steps in one piece.** The game's copies cut its biggest drawing step into about 27 pieces a frame, and at every cut the GPU had to save the picture's layers and load them again. Now the copies go first and the step stays whole. In version 15 this never switched on on the S25 Ultra, because the phone kept telling the app that the GPU was at 0%. Since version 16 it is on from the start, and in the first two minutes the app compares both ways by itself and keeps the one that costs less.
+- **Drawing steps in one piece.** The game's copies cut its biggest drawing step into about 27 pieces a frame, and at every cut the GPU had to save the picture's layers and load them again. Now the copies go first and the step stays whole. In version 15 this never switched on on the S25 Ultra, because the phone kept telling the app that the GPU was at 0%. Since version 16 it is on from the start, and in the first minutes the app compares both ways by itself and keeps the one that costs less.
 - **Lighter frame generation.** The motion search uses the size the game draws the scene in, not a larger one: the default flow scale went from 0.75 to 0.60.
 - **A 60 Hz screen without frame generation.** It used to stay at 120 Hz for nothing.
 - **The screen enlarges the picture, not the GPU.** At 720p a finished frame is 1560×720 on the S25 Ultra. The GPU used to enlarge each one to 3120×1440, frame generation included. Those steps now handle a quarter of the pixels.
@@ -46,10 +44,10 @@ This is our version, changed since December 2026 from another project ([credits]
 - **GPU hang markers are off.** The GPU wrote 1,450 to 2,580 notes per frame, only to investigate hangs.
 - **Less memory held.** On phones with up to 12 GB, up to 320 MB of idle upload memory goes back to the system.
 - **Turnip Gen8 V37 on Adreno 8xx.** V41 lost the GPU several times on the S25 Ultra; V37 did not in the same place.
-- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording. Since version 16 it says how many new frames reached the screen and what the late ones were waiting for, and the FPS counter shows what the display really received. Since version 17 each frame that took too long has a line saying what it was doing.
+- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording. Since version 17 it has the GPU's time for each frame, and each frame that took too long has a line saying what it was doing.
 - **A ceiling for the CPU's clock: the S25 Ultra refuses it.** For the same 29 FPS it drew 7.1 W with the CPU above 2 GHz and 6.0 W between 1.6 and 2 GHz, so holding the clock down would pay off. But Samsung's system refused every way we tried in versions 13 and 14.
 
-The screen's enlarging, the hang markers, the steady 60, the fewer frames on a hot phone, the small memory steps, the whole drawing steps and the CPU ceiling can be switched in Menu → **Debug options**.
+The small memory steps, the whole drawing steps and the hang markers can be switched in Menu → **Debug options**. The FPS limit is yours: nothing lowers it by itself.
 
 ## Tested on the Galaxy S25 Ultra
 
@@ -69,7 +67,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Heat without a cooler | 5 to 8 W up to version 12, 4 to 6 W in version 15. The phone still lowers the GPU's clock after a few minutes; we are still working on it |
 | Returning to a lamp | The game closed once; cause not found |
 | Textures with little memory | Fixed in version 12: none reloaded for lack of memory in 8 minutes |
-| Versions 16 and 17 | Tested on a computer only so far |
+| Version 16 | Worse than 15: slow, with ghosts in the picture. Its new pace made up to three generated frames in a row for a GPU that was already late, and an option with a confusing name made the GPU enlarge the picture again. Both are gone in version 17 |
+| Version 17 | Tested on a computer only so far |
 
 ### The settings we use
 
@@ -166,8 +165,8 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
-| **17** | Dec 28, 2026 | Memory work in small steps and the game's code kept in memory, both from our Bonfire build; the log says what each long frame was doing |
-| **16** | Dec 28, 2026 | A steady 60: one more generated frame when one of the game's is late; on a hot phone the game's own frames go down little by little; drawing steps in one piece from the start |
+| **17** | Dec 28, 2026 | The pace of the frames is version 15's again, and heat no longer changes the FPS limit; memory work in small steps and the game's code kept in memory, both from our Bonfire build; test options in Portuguese; the log says what each long frame was doing |
+| **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 17 |
 | **15** | Dec 25, 2026 | 60 on the screen when the phone gets hot (20 × 3), drawing steps in one piece, the log shows what else uses energy |
 | **14** | Dec 25, 2026 | Sharpening without copies, no empty passes, a steady 24 FPS when hot, lighter frame generation |
 | **13** | Dec 25, 2026 | A try at a ceiling for the CPU's clock (the S25 Ultra refused); the log shows where the GPU's time goes |
