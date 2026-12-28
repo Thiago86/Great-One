@@ -19,6 +19,7 @@
 #include "bbport_adpf.h"
 #include "bbport_cpu_sample.h"
 #include "bbport_gpu_trial.h"
+#include "bbport_hitch.h"
 #include "bbport_pace.h"
 #include "bbport_steady.h"
 #include "bbport_clock_cap.h"
@@ -1226,6 +1227,7 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
     BbCpuSample::FrameSubmitted();
     BbClockCap::FrameSubmitted();
     BbAdpf::FrameSubmitted();
+    BbHitch::FrameSubmitted();
     const u64 latency_id = index == -1 ? 0 : Vulkan::FrameLatency::Begin(); // BB_LSFG_LATENCY
     Vulkan::Frame* frame;
     if (index == -1) {
