@@ -105,9 +105,9 @@ bool effect_steps = true;
 /// length in the game's 30 FPS frames: up to 30 * longest_frame (1.5 with a 20 FPS bound).
 void PS4_SYSV_ABI FrameStep(u64 pacer) {
     const float measured = *reinterpret_cast<const float*>(pacer + 0x264);
-    // On a hot phone the game makes as few as 20 frames a second (bbport_pace.h). Every other one takes a little longer
-    // than 1/20 s then: cut to that, they would add up to a slower game.
-    const float longest = BbPace::LongSteps() ? std::max(longest_frame, 1.0f / 16) : longest_frame;
+    // On a hot phone the game makes 20 frames a second (bbport_pace.h). Every other one takes a little longer than 1/20 s:
+    // cut to that, they would add up to a slower game.
+    const float longest = BbPace::Low() ? std::max(longest_frame, 1.0f / 16) : longest_frame;
     float dt = std::clamp(std::isfinite(measured) ? measured : Frame30, live->shortest, longest);
     // BB_FRAME_DT_SMOOTH=a (diagnostics, 0 < a < 1): the step follows the measured frame time by
     // that fraction a frame, so frame-to-frame jitter of the measurement does not reach the

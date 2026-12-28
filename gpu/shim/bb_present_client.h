@@ -39,8 +39,7 @@ public:
     bool Connect(u32 width, u32 height, u32 format, u32 count, bool fifo);
     /// Changes the presentation mode of the connection (BB_PRESENT_MODE) when it differs from the
     /// current one; the app follows at once. False: the message could not be sent.
-    /// `frame_us` (Great-One): how long a frame is meant to stay on the screen, in microseconds; 0: not said.
-    bool SetFifo(bool fifo, u32 frame_us = 0);
+    bool SetFifo(bool fifo);
     bool Fifo() const { return fifo_mode; }
     bool Connected() const { return fd >= 0; }
 
@@ -55,7 +54,6 @@ public:
 
     /// Reads one release: waits up to timeout_ms (0: look only, -1: forever). 1 = got one,
     /// 0 = nothing, -1 = the app closed the connection or the socket failed (logged).
-    /// What the app says of the frames it showed meanwhile goes to BbSteady::Shown (Great-One).
     int WaitRelease(Release& out, int timeout_ms);
 
     void Disconnect();
@@ -66,8 +64,6 @@ private:
     std::mutex send_mutex; ///< a BUFFER message and its buffer go out as one pair
     u32 hello_count{};
     bool fifo_mode{false}; ///< the mode the app was last told (HELLO or MODE)
-    u32 frame_time_us{0};  ///< Great-One: and the frames' time on the screen (MODE)
-    bool told{false};      ///< Great-One: the app says when a frame was shown (its answer to HELLO)
 };
 
 } // namespace BbPresent

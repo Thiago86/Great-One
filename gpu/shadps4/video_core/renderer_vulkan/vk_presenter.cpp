@@ -16,7 +16,6 @@
 #include "bbport_game_menu.h"
 #include "bbport_overlay.h"
 #include "bbport_pace.h"
-#include "bbport_steady.h"
 #include "bbport_timeline.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_frame_latency.h"
@@ -46,7 +45,6 @@
 #include <thread>
 #include <vector>
 #include <pthread.h>
-#include <unistd.h>
 #include <vk_mem_alloc.h>
 
 namespace Vulkan {
@@ -142,7 +140,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 #ifdef __ANDROID__
       // bbport: Lossless Scaling frame generation first: the multiplier that runs at start sets the
       // swapchain's buffer count and the app's presentation mode (the state file, bb_lsfg_state.h).
-      lsfg_requested{BbLsfgState::Initial()}, lsfg_watch{lsfg_requested},
+      lsfg_requested{BbLsfgState::Initial()}, lsfg_asked{lsfg_requested}, lsfg_watch{lsfg_requested},
       lsfg{Lsfg::Create(instance, lsfg_requested)},
       swapchain{instance, window, lsfg ? lsfg->Multiplier() : 0},
 #else
@@ -174,7 +172,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     }
 
 #ifdef __ANDROID__
-    BbPace::Generating(lsfg != nullptr);
+    BbPace::Running(lsfg ? lsfg->Multiplier() : 0);
     ApplyFramesCap();
 #endif
     fsr_settings.enable = EmulatorSettings.IsFsrEnabled();
@@ -984,11 +982,11 @@ bool Presenter::SubmitToSwapchain(const PresentSource& source) {
     return true;
 }
 
-bool Presenter::SendToApp(bool keep) {
+bool Presenter::SendToApp() {
     // Present to swapchain.
     std::scoped_lock submit_lock{Scheduler::submit_mutex};
     PresentTrace("present");
-    if (!swapchain.Present(keep)) {
+    if (!swapchain.Present()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         return false;
     }
@@ -1003,6 +1001,10 @@ void Presenter::PollLsfgState() {
         }
         lsfg = lsfg_coming.get();
         LsfgStateApplied();
+        if (!lsfg && lsfg_requested.multiplier != lsfg_asked.multiplier) {
+            LsfgFailedWhileHot();
+            return;
+        }
     }
     // bbport: frame generation pauses while a movie plays (an AvPlayer started and active). With it the GPU
     // command thread is held at each flip until the paced hand-over has freed a frame (frames_cap): the GPU
@@ -1025,15 +1027,17 @@ void Presenter::PollLsfgState() {
         }
         if (movie != lsfg_paused) {
             lsfg_paused = movie;
-            BbPace::Generating(!movie);
-            BbSteady::Restart();
+            BbPace::PauseGeneration(movie);
             ApplyFramesCap();
             std::printf(movie ? "LSFG: paused while a movie plays\n" : "LSFG: resumed (the movie ended)\n");
             std::fflush(stdout);
         }
     }
-    BbLsfgState::State next;
-    if (!lsfg_watch.Poll(next)) {
+    const bool written = lsfg_watch.Poll(lsfg_asked);
+    // Great-One: what the player asked for, or three frames for one while the phone is hot (bbport_pace.h).
+    BbLsfgState::State next = lsfg_asked;
+    next.multiplier = BbPace::Multiplier(lsfg_asked.multiplier);
+    if (!written && next == lsfg_requested) {
         return;
     }
     // The same as before is nothing to do, unless it is on and not running: the file was written
@@ -1042,6 +1046,12 @@ void Presenter::PollLsfgState() {
         return;
     }
     ApplyLsfgState(next);
+}
+
+void Presenter::LsfgFailedWhileHot() {
+    // Great-One: it runs with the player's number: back to that, at the usual frame limit.
+    BbPace::GenerationFailed();
+    ApplyLsfgState(lsfg_asked);
 }
 
 void Presenter::ApplyLsfgState(const BbLsfgState::State& next) {
@@ -1054,7 +1064,6 @@ void Presenter::ApplyLsfgState(const BbLsfgState::State& next) {
     // one starts its runtime and makes its context with the next real frame (the first frames after
     // that only fill its history, as at start).
     lsfg.reset();
-    BbSteady::Restart();
     if (!next.On()) {
         LsfgStateApplied();
         return;
@@ -1062,7 +1071,7 @@ void Presenter::ApplyLsfgState(const BbLsfgState::State& next) {
     // Great-One: the runtime and its shaders took 0.4 to 0.9 s here on a Galaxy S25 Ultra, with the picture standing
     // still. They are made on a thread of their own now, and the game's frames go out without generated ones until
     // then, as while a movie plays: PollLsfgState takes the new one over.
-    BbPace::Generating(false);
+    BbPace::Running(0);
     ApplyFramesCap();
     try {
         lsfg_coming = std::async(std::launch::async, [this, next, size = lsfg_size] {
@@ -1100,7 +1109,7 @@ void Presenter::ApplyLsfgOutputMode() {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
         swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0);
     }
-    BbPace::Generating(lsfg && !lsfg_paused);
+    BbPace::Running(lsfg ? lsfg->Multiplier() : 0);
     ApplyFramesCap();
 }
 
@@ -1115,22 +1124,18 @@ void Presenter::ApplyFramesCap() {
 bool Presenter::PresentWithLsfg(Frame* frame, u64 latency_id) {
     using Clock = std::chrono::steady_clock;
     lsfg_size = vk::Extent2D{frame->width, frame->height};
-    // Great-One: how many frames the screen gets for this one, by what the app said of the last ones (bbport_steady.h).
-    BbSteady::Plan plan{lsfg->Multiplier(), false};
-    if (BbSteady::Wanted()) {
-        swapchain.Poll();
-        plan = BbSteady::Next(lsfg->Multiplier(), lsfg->Most());
-    }
     // The frame's own submission may go out from a recording thread: it must be queued before the
     // copy of the frame (on this queue) waits for it.
     if (frame->ready_semaphore == draw_scheduler.GetWorkSemaphore()->Handle()) {
         draw_scheduler.WaitSubmitted(frame->ready_tick);
     }
     const int generated = lsfg->ProcessFrame(present_scheduler, frame->image, frame->width, frame->height,
-                                             frame->ready_semaphore, frame->ready_tick, plan.frames - 1, latency_id);
+                                             frame->ready_semaphore, frame->ready_tick, latency_id);
     if (generated < 0) {
         lsfg.reset(); // off for the rest of the run (said in the log): this frame goes the usual way
-        BbSteady::Restart();
+        if (lsfg_requested.multiplier != lsfg_asked.multiplier) {
+            LsfgFailedWhileHot();
+        }
         return false;
     }
     // Every frame of the cycle is queued to the GPU at once, each into a buffer of its own: the
@@ -1165,22 +1170,17 @@ bool Presenter::PresentWithLsfg(Frame* frame, u64 latency_id) {
                                     present_scheduler.GetWorkSemaphore()->Handle(), last_present_tick);
     }
     if (swapchain.Generation() != buffer_set) {
-        BbSteady::Restart();
         return true; // the buffers were made again meanwhile: the held ones are gone with them
     }
     const double spacing_ms =
         std::clamp(lsfg->FrameIntervalMs() / double(generated + 1), 2.0, 60.0);
     const auto base = Clock::now();
-    int first_fence = -1;
     for (u32 k = 0; k < held_count; ++k) {
-        if (k > 0 && lsfg->Paced() && !plan.at_once) {
+        if (k > 0 && lsfg->Paced()) {
             std::this_thread::sleep_until(base + std::chrono::microseconds(s64(spacing_ms * 1000.0 * k)));
         }
         swapchain.SelectImage(held[k]);
-        SendToApp(k == 0 && BbSteady::Wanted()); // (it makes the buffers again when it must: the held rest is void then)
-        if (k == 0) {
-            first_fence = swapchain.CopyLastFence();
-        }
+        SendToApp(); // (it makes the buffers again when it must: the held rest is void then)
         if (latency_id && (k == 0 || k + 1 == held_count)) {
             FrameLatency::Mark(latency_id, real_queued && k + 1 == held_count ? FrameLatency::Stage::RealHanded
                                                                                : FrameLatency::Stage::GenHanded);
@@ -1188,14 +1188,6 @@ bool Presenter::PresentWithLsfg(Frame* frame, u64 latency_id) {
         if (swapchain.Generation() != buffer_set) {
             break;
         }
-    }
-    if (BbSteady::Wanted() && held_count) {
-        BbSteady::Handed(swapchain.FrameNumber(), first_fence);
-        if (swapchain.Generation() != buffer_set) {
-            BbSteady::Restart();
-        }
-    } else if (first_fence >= 0) {
-        close(first_fence);
     }
     return true;
 }

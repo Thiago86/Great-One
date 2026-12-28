@@ -15,8 +15,6 @@
  *   game -> app  MODE      flags (BB_PRESENT_FLAG_*): the presentation mode from now on, see below.
  *                          Sent when the game's effective mode changes while it runs (Lossless
  *                          Scaling frame generation turned on or off needs FIFO); no answer.
- *                          format (Great-One): the time a frame is meant to stay on the screen in
- *                          microseconds, 0: not said.
  *   game -> app  BUFFER    generation, index, width, height, format. Followed IMMEDIATELY by the
  *                          buffer itself, one more datagram written by
  *                          AHardwareBuffer_sendHandleToUnixSocket (the receiver reads it with
@@ -29,11 +27,6 @@
  *                          done reading), or no fd: the buffer is free at once. Sent for every
  *                          FRAME, also when the app drops the frame (no surface): then the fence is
  *                          the frame's own acquire fence.
- *   app  -> game SHOWN     (Great-One, only when BB_PRESENT_FLAG_SHOWN asks for it, FIFO) frame, and
- *                          when the display took it: CLOCK_MONOTONIC in ns (bb_present_time), in
- *                          the fields width and height. Once for every FRAME shown. From these and
- *                          the frames still on their way the game knows when the display will have
- *                          nothing new left (gpu/shim/bbport_steady.h).
  *   game -> app  RESET     generation (new), width/height/format/count: the buffers of the previous
  *                          generation are dropped (the app releases its references; releases still
  *                          to come for them carry the old generation and are ignored by the game).
@@ -54,8 +47,6 @@
  *            frame is shown for at least one refresh, in order, one per refresh. Frames that
  *            arrive meanwhile wait in the app (at most count of them); the game is held back by the
  *            missing RELEASEs. Bionic game: BB_VSYNC=1 (bbport.ini vsync=1).
- *            On a display that refreshes about twice as fast as MODE's frame time (120 Hz, 60 frames a second) a
- *            frame is applied only once the one before has had its time.
  * Both modes use the same messages and the same RELEASE rules. HELLO sets the mode and MODE changes it
  * (version 3), at a point in the stream between two FRAMEs:
  *   FIFO -> newest wins  the newest frame waiting in the app's queue is applied at once and the older
@@ -65,9 +56,6 @@
  *   newest wins -> FIFO  later frames queue as above; the first goes on at once.
  * Frame generation that adds frames in the game (Lossless Scaling, libbbgpu/vk_lsfg.cpp) hands the
  * app a burst of frames per game frame and needs FIFO for their even spacing.
- *
- * The flag SHOWN, its message and MODE's frame time came later (Great-One) and are no new version: an app without them
- * answers HELLO without the flag, and the game then spaces the frames itself.
  *
  * Version 3 added MODE. The app and the game must be the same version: HELLO with another one is
  * refused and logged on both sides.
@@ -88,8 +76,7 @@
 
 /* HELLO flags. */
 #define BB_PRESENT_FLAG_FIFO 0x1u /* show every frame for at least one refresh, in order (VSync) */
-#define BB_PRESENT_FLAG_SHOWN 0x2u /* Great-One: say when the display took each frame (BB_PRESENT_SHOWN) */
-#define BB_PRESENT_FLAGS_KNOWN (BB_PRESENT_FLAG_FIFO | BB_PRESENT_FLAG_SHOWN)
+#define BB_PRESENT_FLAGS_KNOWN BB_PRESENT_FLAG_FIFO
 
 enum bb_present_type {
     BB_PRESENT_HELLO = 1,
@@ -99,7 +86,6 @@ enum bb_present_type {
     BB_PRESENT_RESET = 5,
     BB_PRESENT_BYE = 6,
     BB_PRESENT_MODE = 7,
-    BB_PRESENT_SHOWN = 8,
 };
 
 typedef struct bb_present_msg {
@@ -115,7 +101,7 @@ typedef struct bb_present_msg {
     uint32_t height;
     uint32_t format;     /* AHARDWAREBUFFER_FORMAT_* */
     uint32_t count;      /* buffers in the set (HELLO, RESET) */
-    uint64_t frame;      /* frame counter, from 1 (FRAME, SHOWN) */
+    uint64_t frame;      /* frame counter, from 1 */
 } bb_present_msg;
 
 _Static_assert(sizeof(bb_present_msg) == 40, "bb_present_msg is part of the wire format");
@@ -127,15 +113,6 @@ static inline bb_present_msg bb_present_make(uint16_t type) {
     m.version = BB_PRESENT_VERSION;
     m.type = type;
     return m;
-}
-
-/* SHOWN's time, CLOCK_MONOTONIC in ns. */
-static inline void bb_present_set_time(bb_present_msg* m, uint64_t ns) {
-    m->width = (uint32_t)ns;
-    m->height = (uint32_t)(ns >> 32);
-}
-static inline uint64_t bb_present_time(const bb_present_msg* m) {
-    return (uint64_t)m->height << 32 | m->width;
 }
 
 /* Sends one message, with fd (>= 0) as SCM_RIGHTS. 0 on success, -errno on failure. The caller keeps

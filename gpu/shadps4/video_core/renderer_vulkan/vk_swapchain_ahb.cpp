@@ -7,10 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <utility>
 #include "bb_lsfg_state.h"
-#include "bb_present_proto.h"
-#include "bbport_steady.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "imgui/renderer/imgui_core.h"
@@ -38,9 +35,7 @@ u32 BufferCount(u32 lsfg_multiplier) {
         }
     }
     if (lsfg_multiplier >= 2 && lsfg_multiplier <= 4) {
-        // Great-One: the frames go to the app as soon as they are recorded, up to two frames of the game before the
-        // display needs them, and some of the game's have more generated ones than usual (bbport_steady.h).
-        return BbSteady::Wanted() ? BB_PRESENT_MAX_BUFFERS : lsfg_multiplier + 3;
+        return lsfg_multiplier + 3;
     }
     return 3;
 }
@@ -81,9 +76,6 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     } else {
         std::printf("Present: BB_PRESENT_SOCKET is not set: frames are rendered but not shown\n");
     }
-    if (client.Connected()) {
-        client.SetFifo(client.Fifo(), BbSteady::FrameMicroseconds(lsfg_multiplier));
-    }
     Create(window.GetWidth(), window.GetHeight());
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);
 }
@@ -91,9 +83,6 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
 Swapchain::~Swapchain() {
     Destroy();
     client.Disconnect();
-    if (last_fence >= 0) {
-        close(last_fence);
-    }
 }
 
 std::pair<u32, u32> Swapchain::AcquireQueues() const {
@@ -263,8 +252,8 @@ void Swapchain::CreateBuffer(u32 index) {
 }
 
 void Swapchain::SetFrameGeneration(u32 lsfg_multiplier) {
-    if (client.Connected() && !client.SetFifo(BbPresent::Client::VsyncRequested() || lsfg_multiplier >= 2,
-                                              BbSteady::FrameMicroseconds(lsfg_multiplier))) {
+    if (client.Connected() &&
+        !client.SetFifo(BbPresent::Client::VsyncRequested() || lsfg_multiplier >= 2)) {
         PeerGone();
     }
     const u32 count = BufferCount(lsfg_multiplier);
@@ -333,7 +322,11 @@ void Swapchain::HandleRelease(BbPresent::Release& release) {
     free_queue.push_back(release.index);
 }
 
-void Swapchain::Poll() {
+bool Swapchain::AcquireNextImage() {
+    if (zero_extent || buffers.empty()) {
+        needs_recreation = true;
+        return false;
+    }
     BbPresent::Release release;
     // Releases that arrived meanwhile.
     while (client.Connected()) {
@@ -346,19 +339,9 @@ void Swapchain::Poll() {
         }
         HandleRelease(release);
     }
-}
-
-bool Swapchain::AcquireNextImage() {
-    if (zero_extent || buffers.empty()) {
-        needs_recreation = true;
-        return false;
-    }
-    BbPresent::Release release;
-    Poll();
     // All buffers are at the app: the display is slower than the game. Wait for one.
     const auto wait_start = std::chrono::steady_clock::now();
     bool warned = false;
-    const bool waits = free_queue.empty(); // Great-One: for the log
     while (free_queue.empty()) {
         const int got = client.WaitRelease(release, 1000);
         if (got < 0) {
@@ -370,9 +353,6 @@ bool Swapchain::AcquireNextImage() {
             warned = true;
             LOG_WARNING(Render_Vulkan, "AHB swapchain: no buffer released by the app for 5 s");
         }
-    }
-    if (waits) {
-        BbSteady::WaitedForBuffer(std::chrono::steady_clock::now() - wait_start);
     }
     image_index = free_queue.front();
     free_queue.pop_front();
@@ -434,18 +414,8 @@ int Swapchain::ExportPresentReady() {
     return fd; // -1 is possible too: the semaphore was already signaled
 }
 
-int Swapchain::CopyLastFence() {
-    return std::exchange(last_fence, -1);
-}
-
-bool Swapchain::Present(bool keep) {
+bool Swapchain::Present() {
     const int fence_fd = ExportPresentReady();
-    if (keep) {
-        if (last_fence >= 0) {
-            close(last_fence);
-        }
-        last_fence = fence_fd >= 0 ? dup(fence_fd) : -1;
-    }
     ++frame_counter;
     if (client.Connected()) {
         if (!client.SendFrame(generation, image_index, frame_counter, width, height, fence_fd)) {

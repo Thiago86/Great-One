@@ -13,7 +13,6 @@
 #include <type_traits>
 #include "bb_lsfg.h"
 #include "bb_lsfg_state.h"
-#include "bbport_steady.h"
 #include "common/logging/log.h"
 #include "vk_driver_loader.h"
 #include "video_core/renderer_vulkan/vk_frame_latency.h"
@@ -115,7 +114,6 @@ std::unique_ptr<Lsfg> Lsfg::Create(const Instance& instance, const BbLsfgState::
     std::unique_ptr<Lsfg> lsfg{new Lsfg(instance)};
     lsfg->settings = state;
     lsfg->multiplier = state.multiplier;
-    lsfg->most = std::max(state.multiplier, BbSteady::Most(state.multiplier));
     if (!lsfg->Initialize()) {
         return nullptr;
     }
@@ -319,7 +317,7 @@ std::string Lsfg::StartRuntime() {
     config.flow_scale = std::clamp(settings.flow, 0.25f, 1.0f);
     config.performance = settings.performance ? 1 : 0;
     config.fp16 = settings.fp16 ? 1 : 0;
-    config.generation_count = static_cast<int32_t>(most - 1);
+    config.generation_count = static_cast<int32_t>(multiplier - 1);
     // MAKO-FG takes SDR RGBA8 only; Lossless Scaling RGBA16F unless the setting (or BB_LSFG_FORMAT=rgba8) says so.
     shared_format = mako || (settings.images8 && !images8_unavailable) ? FormatRgba8 : FormatRgba16f;
     config.shared_format = static_cast<int32_t>(shared_format);
@@ -540,13 +538,13 @@ bool Lsfg::EnsureContext(u32 width, u32 height) {
         ok = ok && CreateSharedImage(image, width, height, api->info.input_ahb_usage, false);
     }
     std::array<AHardwareBuffer*, 3> outs{};
-    for (u32 i = 0; i < most - 1; ++i) {
+    for (u32 i = 0; i < multiplier - 1; ++i) {
         ok = ok && CreateSharedImage(next->output[i], width, height, api->info.output_ahb_usage, true);
         outs[i] = next->output[i].ahb;
     }
     if (ok) {
         char error[512] = {};
-        next->id = api->create_context(next->input[0].ahb, next->input[1].ahb, outs.data(), most - 1,
+        next->id = api->create_context(next->input[0].ahb, next->input[1].ahb, outs.data(), multiplier - 1,
                                        width, height, static_cast<int32_t>(shared_format), error, sizeof error);
         if (next->id < 0) {
             std::printf("LSFG: creating the context failed: %s\n", error);
@@ -571,16 +569,10 @@ bool Lsfg::EnsureContext(u32 width, u32 height) {
             }
         }
     }
-    const bool images8 = shared_format == FormatRgba8 && model != BbLsfgState::Model::Mako;
-    if (!ok && (images8 || most > multiplier)) {
-        // Great-One: the same once more with the images that always worked, then with the frames the player asked for alone.
-        if (images8) {
-            images8_unavailable = true;
-            std::printf("LSFG: no 8-bit images on this phone: RGBA16F until the game restarts (the setting is kept)\n");
-        } else {
-            std::printf("LSFG: no room for up to %u frames for one: always %u\n", most, multiplier);
-            most = multiplier;
-        }
+    if (!ok && shared_format == FormatRgba8 && model != BbLsfgState::Model::Mako) {
+        // Great-One: the same once more with the images that always worked.
+        images8_unavailable = true;
+        std::printf("LSFG: no 8-bit images on this phone: RGBA16F until the game restarts (the setting is kept)\n");
         DestroyContext(*next);
         if (context) {
             DestroyContext(*context);
@@ -642,7 +634,7 @@ bool Lsfg::ImportSyncFile(vk::Semaphore semaphore, int fd) {
 }
 
 int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 height, vk::Semaphore ready,
-                       u64 ready_tick, u32 want, u64 latency_id) {
+                       u64 ready_tick, u64 latency_id) {
     if (failed) {
         return -1;
     }
@@ -661,7 +653,7 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
     }
     const vk::Device device = instance.GetDevice();
     Context& ctx = *context;
-    const u32 count = ctx.frame < WarmupFrames ? 0 : std::min(want, most - 1);
+    const u32 count = ctx.frame < WarmupFrames ? 0 : multiplier - 1;
 
     scheduler_used = &scheduler;
     const bool chained = Chained();
@@ -671,7 +663,7 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
     if (!chained) {
         std::array<vk::Fence, 4> fences{copy_done};
         u32 fence_count = 1;
-        for (u32 i = 0; i < most - 1; ++i) {
+        for (u32 i = 0; i < multiplier - 1; ++i) {
             fences[fence_count++] = output_done[i];
         }
         if (device.waitForFences(fence_count, fences.data(), VK_TRUE, WaitNs) != vk::Result::eSuccess) {
@@ -811,14 +803,10 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
     const auto present_start = Clock::now();
     BbLsfgPresent out{};
     char error[512] = {};
-    // Great-One: from the copy done to the batch done is the framegen's time on the GPU (bbport_steady.h).
-    const int began = count > 0 && input_fd >= 0 && BbSteady::Wanted() ? dup(input_fd) : -1;
     if (api->present(ctx.id, input_fd, count, &out, error, sizeof error) != 0) {
-        BbSteady::Generation(began, -1);
         Disable(error[0] ? error : "the framegen failed");
         return -1;
     }
-    BbSteady::Generation(began, began >= 0 && out.batch_complete_fd >= 0 ? dup(out.batch_complete_fd) : -1);
     ++ctx.frame;
     ++cycle;
     if (latency_id && count > 0 && out.out_ready_fd[0] >= 0) {

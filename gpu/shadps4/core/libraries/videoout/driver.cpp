@@ -21,7 +21,6 @@
 #include "bbport_gpu_trial.h"
 #include "bbport_hitch.h"
 #include "bbport_pace.h"
-#include "bbport_steady.h"
 #include "bbport_clock_cap.h"
 #include "bbport_toggles.h"
 #include "bbport_guest_memory.h"
@@ -1276,9 +1275,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     auto next_flip = std::chrono::steady_clock::now();
     const auto next_slot = [&](std::chrono::steady_clock::time_point slot,
                                std::chrono::steady_clock::time_point at) {
-        // Great-One: fewer frames while the phone is hot (bbport_pace.h), and in step with the display while frame
-        // generation runs (bbport_steady.h).
-        const auto frame_period = BbSteady::FrameTime(frame_limit ? BbPace::Limit() : 0);
+        // Great-One: the limit may step down while the phone is hot (bbport_pace.h).
+        const u32 limit = frame_limit ? BbPace::Limit() : 0;
+        const auto frame_period = std::chrono::nanoseconds(limit ? 1000000000 / limit : 0);
         return catch_up ? std::max(slot + frame_period, at - frame_period)
                         : std::max(slot, at) + frame_period;
     };

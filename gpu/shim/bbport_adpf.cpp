@@ -154,9 +154,8 @@ bool HintsAvailable(const Api& a) {
 }
 
 i64 TargetNs() {
-    // Great-One: in whole frames a second: the limit moves in small steps while the phone is hot.
-    const double limit = std::round(BbPace::Limit());
-    return i64(1e9 / (limit > 0 ? limit : 60));
+    const unsigned limit = BbPace::Limit();
+    return 1000000000ll / (limit ? limit : 60);
 }
 
 /// Tells the (new) session whether to prefer power efficiency (State::lock held).

@@ -57,12 +57,10 @@ public:
     void Create(u32 width, u32 height);
     void Recreate(u32 width, u32 height);
 
-    /// Great-One: takes what the app has sent so far (buffers given back, frames shown: BbSteady::Shown). Never waits.
-    void Poll();
     /// Takes the next free buffer; false when the buffers must be recreated (0x0 size).
     bool AcquireNextImage();
-    /// Hands the current buffer to the app. `keep` (Great-One): CopyLastFence is asked for its fence next.
-    bool Present(bool keep = false);
+    /// Hands the current buffer to the app.
+    bool Present();
     /// bbport: Lossless Scaling frame generation (vk_lsfg.h) holds several buffers at once: it
     /// acquires a buffer per frame of a cycle, renders into each and sends them one after the other.
     /// The "current" buffer is the one Image(), ImageView() and the semaphores below are about, and the
@@ -80,10 +78,6 @@ public:
     u32 GetHeight() const { return height; }
     u32 GetImageCount() const { return image_count; }
     u32 GetFrameIndex() const { return image_index; }
-    /// Great-One: the number of the last frame handed to the app (what the app's SHOWN names).
-    u64 FrameNumber() const { return frame_counter; }
-    /// Great-One: a copy of the fence of the last frame handed to the app, the caller's to close; -1: it was complete.
-    [[nodiscard]] int CopyLastFence();
     vk::Extent2D GetExtent() const { return extent; }
 
     /// The semaphore the frame's submission waits on; null when the buffer needs no wait.
@@ -142,7 +136,6 @@ private:
     u32 image_index = 0;
     u32 generation = 0;
     u64 frame_counter = 0;
-    int last_fence = -1; ///< Great-One: CopyLastFence
     bool zero_extent = false;
     bool needs_recreation = true;
     bool sync_import_ok = true; ///< importing sync files as semaphores works (else poll them)
