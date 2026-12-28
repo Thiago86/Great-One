@@ -34,6 +34,10 @@ void runtime_mainrec_start(const unsigned char *image, uint64_t image_size) { (v
 #include <time.h>
 #include <unistd.h>
 
+/* libbbcpu.so may be one without it (build_nosso_apk.sh takes the original project's): there is no recorder then, and the game
+ * starts all the same. A name the linker cannot find would keep the whole program from starting. */
+int guest_cpu_watch(GuestWatch *watch) __attribute__((weak));
+
 enum {
     STEP_MS = 8,          /* between two looks */
     LATE_STEP_MS = 1,     /* ... at a late frame, */
@@ -578,7 +582,7 @@ void runtime_mainrec_start(const unsigned char *image, uint64_t image_size) {
     r->rows = calloc(FUNCTIONS, sizeof(Row));
     r->sites = calloc(SITES, sizeof(Site));
     r->first_function = calloc(pages, sizeof(uint32_t));
-    if (!r->samples || !r->rows || !r->sites || !r->first_function || !guest_cpu_watch(&r->watch) || !r->watch.func_count) {
+    if (!r->samples || !r->rows || !r->sites || !r->first_function || !guest_cpu_watch || !guest_cpu_watch(&r->watch) || !r->watch.func_count) {
         printf("Main thread recorder: off (the game's stack cannot be followed here)\n");
         free(r->samples);
         free(r->rows);
