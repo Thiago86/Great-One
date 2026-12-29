@@ -39,8 +39,8 @@ final class PowerLog {
     private static final String[] GPU_CAPS={KGSL+"thermal_pwrlevel",KGSL+"max_clock_mhz",KGSL+"max_pwrlevel",KGSL+"devfreq/max_freq",KGSL+"temp"};
 
     /** Below this share of its highest clock the GPU cannot draw 30 frames a second of this game: a Galaxy S25 Ultra on its
-     *  charger at 43 C was held at 160 to 389 of 1200 MHz (16 to 29 frames), and at 443 it still plays. */
-    static final double CUT=0.35;
+     *  charger at 43 C was held at 160 to 389 of 1200 MHz (16 to 29 frames), and off it at 389 it still played (version 21). */
+    static final double CUT=0.30;
     private static final long TELL_AGAIN_NS=300_000_000_000L;
 
     private final Activity activity;
@@ -98,9 +98,9 @@ final class PowerLog {
         if (capMhz<=0 || topMhz<=0 || capMhz>=topMhz*CUT) return null;
         String at=batteryC>0 ? String.format(Locale.ROOT,"%.0f °C",batteryC) : null;
         return portuguese
-            ? "Celular quente"+(at==null ? "" : " ("+at+")")+": o Android segurou o chip gráfico em "+capMhz+" MHz, e ele vai até "+topMhz+". O jogo trava até esfriar. "
+            ? "Celular quente"+(at==null ? "" : " ("+at+")")+": o Android segurou o chip gráfico em "+capMhz+" MHz, e ele vai até "+topMhz+". O jogo pode travar até esfriar. "
               +(plugged ? "Tire da tomada e espere uns minutos." : "Dê uma pausa de uns minutos.")
-            : "Hot phone"+(at==null ? "" : " ("+at+")")+": Android holds the graphics chip at "+capMhz+" MHz, and it can do "+topMhz+". The game stutters until it cools down. "
+            : "Hot phone"+(at==null ? "" : " ("+at+")")+": Android holds the graphics chip at "+capMhz+" MHz, and it can do "+topMhz+". The game may stutter until it cools down. "
               +(plugged ? "Unplug it and wait a few minutes." : "Give it a break of a few minutes.");
     }
     private void tell(String text) {

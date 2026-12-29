@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Online play: the player's choices and what they become for the game process.
  *
@@ -31,6 +33,9 @@ final class OnlineSettings {
     private static volatile String[] secrets=new String[0];
     /** What scrub() puts in their place. */
     private static final String MASK="***";
+    /** The account names of both services, and what scrub() puts in their place. */
+    private static volatile String[] names=new String[0];
+    private static final String ACCOUNT="<account>";
 
     private final SharedPreferences prefs;
     /** The environment the running game was started with (null: no game, or it started offline), without the files' paths. */
@@ -235,10 +240,38 @@ final class OnlineSettings {
         java.util.ArrayList<String> list=new java.util.ArrayList<>();
         for (String s:new String[]{prefs.getString(K_PASSWORD,""),prefs.getString(K_THD_TOKEN,"")}) if (s.length()>=4) list.add(s);
         secrets=list.toArray(new String[0]);
+        List<String> known=new java.util.ArrayList<>();
+        for (String name:new String[]{npid().trim(),thdOnlineId().trim()}) if (name.length()>=3 && !known.contains(name)) known.add(name);
+        names=known.toArray(new String[0]);
     }
     /** The line without the account's password or token, wherever they appear. */
     static String scrub(String line) {
         for (String s:secrets) if (line.contains(s)) line=line.replace(s,MASK);
-        return line;
+        for (String s:names) if (line.contains(s)) line=line.replace(s,ACCOUNT);
+        return anonymous(line);
+    }
+
+    // ---- who the player is, kept out of logs: a report can end up in a public issue ----
+    /** What the online module says of the account, also when the app does not know its name yet. */
+    private static final Pattern NAMED=Pattern.compile("(The Hunter's Dream as |Signed in to .{1,40}? as )(?!<account>)(.+?)(?=: session service| · |$)");
+    private static final Pattern USER_ID=Pattern.compile("(user_id=)\\d+");
+    /** Four numbers up to 255 with nothing of a word, a number or a version around them. */
+    private static final Pattern IPV4=Pattern.compile("(?<![\\w.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?![\\w]|\\.\\d)");
+    /** Eight groups, or fewer with one "::" between groups. */
+    private static final Pattern IPV6=Pattern.compile("(?<![\\w:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6})(?![\\w:])");
+    /** The line without internet addresses (the phone's own, other players') and account names. Not the phone's own loopback. */
+    static String anonymous(String line) {
+        if (line.contains(" as ")) line=NAMED.matcher(line).replaceAll("$1"+ACCOUNT);
+        if (line.contains("user_id=")) line=USER_ID.matcher(line).replaceAll("$1<id>");
+        if (line.indexOf('.')>=0) {
+            Matcher m=IPV4.matcher(line);
+            StringBuffer out=null;
+            while (m.find()) {
+                if (out==null) out=new StringBuffer();
+                m.appendReplacement(out,m.group().startsWith("127.") || m.group().equals("0.0.0.0") ? m.group() : "<ip>");
+            }
+            if (out!=null) line=m.appendTail(out).toString();
+        }
+        return line.indexOf(':')>=0 ? IPV6.matcher(line).replaceAll("<ip>") : line;
     }
 }

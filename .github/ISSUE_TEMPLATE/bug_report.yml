@@ -1,103 +1,115 @@
-name: Bug report
-description: A crash, a graphics problem, bad performance or something in the app that does not work.
+name: Problema / Bug report
+description: O jogo fecha, trava, fica lento ou mostra algo errado. / A crash, stutter, bad performance or a graphics problem.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please check the [open issues](https://github.com/Thiago86/Great-One/issues) first, and write one problem per report.
-        Do not attach game files (eboot.bin, PKGs, game data): they cannot be shared here.
+        **Pode escrever em português ou em inglês.** Veja antes se o problema já está nas [issues abertas](https://github.com/Thiago86/Great-One/issues) e conte um problema por vez.
+        Não anexe arquivos do jogo (eboot.bin, PKG, saves de outra pessoa) nem o Lossless.dll.
+
+        **Portuguese or English, both are fine.** Please check the [open issues](https://github.com/Thiago86/Great-One/issues) first and write one problem per report.
+        Do not attach game files (eboot.bin, PKGs) or Lossless.dll.
   - type: input
     id: device
     attributes:
-      label: Device
-      description: Phone or handheld model and its chip.
-      placeholder: Galaxy S25 Ultra, Snapdragon 8 Elite (Adreno 830)
+      label: Celular / Device
+      description: Modelo e chip. / Model and chip.
+      placeholder: Galaxy S25 Ultra, Snapdragon 8 Elite (Adreno 830), 12 GB
     validations:
       required: true
   - type: input
     id: android
     attributes:
-      label: Android version and system
-      placeholder: Android 13, stock / ColorOS 15 / HyperOS 2
+      label: Versão do Android / Android version
+      placeholder: Android 17, One UI
     validations:
       required: true
   - type: input
     id: ram
     attributes:
-      label: RAM
+      label: Memória RAM / RAM
       placeholder: 12 GB
   - type: input
     id: app-version
     attributes:
-      label: App version
-      description: Shown at the bottom of the menu and under **Check for updates**.
-      placeholder: "2.5.1-nosso.12"
+      label: Versão do app / App version
+      description: Aparece no fim do menu. / Shown at the bottom of the menu.
+      placeholder: "2.5.1-nosso.22"
     validations:
       required: true
   - type: input
     id: game
     attributes:
-      label: Game release
-      description: The folder name (CUSA number) of your game, with the 1.09 update merged in.
+      label: Versão do jogo / Game release
+      description: O código CUSA da pasta do jogo, já com a atualização 1.09. / The CUSA number of the folder, with the 1.09 update merged in.
       placeholder: CUSA03173, 1.09
     validations:
       required: true
   - type: input
     id: driver
     attributes:
-      label: GPU driver
-      description: Menu → Graphics → GPU driver (the detail line under it).
-      placeholder: Built-in (Mesa main) / turnip-v37-recipe-adreno-6xx-7xx-8xx
-  - type: textarea
-    id: settings
-    attributes:
-      label: Settings that differ from the defaults
-      description: Graphics settings, Lossless Scaling, cheats, mods. Write "defaults" if you did not change anything.
-      placeholder: Lossless Scaling 2×, flow 0.75; model detail Game default; 2 mods on
+      label: Driver do chip gráfico / GPU driver
+      description: Menu → GPU driver
+      placeholder: Automatic (Turnip Gen8 V37)
   - type: textarea
     id: what
     attributes:
-      label: What happens
-      description: What you did, what you expected and what happened instead. Copy any message the app shows exactly, e.g. "Game stopped (23)".
+      label: O que acontece / What happens
+      description: O que você fez, o que esperava e o que aconteceu. Copie a mensagem do app, se aparecer uma. / What you did, what you expected and what happened instead. Copy any message the app shows.
     validations:
       required: true
   - type: dropdown
     id: when
     attributes:
-      label: When does it happen
+      label: Quando acontece / When does it happen
       options:
-        - At start, before the title screen
-        - At the title screen or main menu
-        - While playing, in one place (say where below)
-        - While playing, anywhere after a while
-        - In the app's menu, outside the game
-        - Other
+        - Ao abrir, antes da tela de título / At start, before the title screen
+        - Na tela de título ou no menu do jogo / At the title screen or main menu
+        - Jogando, sempre no mesmo lugar / While playing, in one place
+        - Jogando, depois de um tempo / While playing, after a while
+        - No menu do app, fora do jogo / In the app's menu, outside the game
+        - Outro / Other
     validations:
       required: true
   - type: dropdown
     id: reproducible
     attributes:
-      label: Does it happen again
+      label: Acontece de novo / Does it happen again
       options:
-        - Every time
-        - Sometimes
-        - Once so far
+        - Sempre / Every time
+        - Às vezes / Sometimes
+        - Só uma vez até agora / Once so far
     validations:
       required: true
+  - type: dropdown
+    id: heat
+    attributes:
+      label: Tomada e calor / Charger and heat
+      description: Na tomada ou quente demais, o Android baixa a velocidade do chip gráfico, e o jogo trava em qualquer versão. / On the charger or too hot, Android lowers the GPU's clock and every version stutters.
+      options:
+        - Fora da tomada, celular frio / Off the charger, cool phone
+        - Fora da tomada, celular quente / Off the charger, hot phone
+        - Na tomada / On the charger
+        - Não sei / Not sure
+  - type: textarea
+    id: settings
+    attributes:
+      label: Ajustes que você mudou / Settings you changed
+      description: Gráficos, geração de quadros, trapaças, mods. Escreva "padrão" se não mudou nada. / Graphics, frame generation, cheats, mods. Write "defaults" if none.
+      placeholder: "GSR 2 Performance, Bloodframe 2×, sem mods"
   - type: textarea
     id: where
     attributes:
-      label: Where in the game
-      description: Area and what was on screen (boss, cutscene, menu). Screenshots or a short video help a lot; drag them into this box.
+      label: Em que parte do jogo / Where in the game
+      description: Área e o que estava na tela. Foto ou vídeo curto ajuda muito. / Area and what was on screen. A screenshot or a short video helps a lot.
   - type: textarea
     id: log
     attributes:
-      label: Logs (optional, but they help a lot)
+      label: Log (ajuda muito / helps a lot)
       description: |
-        In the app: Menu → **Report a problem** saves a zip with your device, settings and the game's last two logs to the Download folder
-        (the app's button opens this form with the device fields filled in and a link to the zip it uploaded;
-        if there is no link, drag that zip into this box).
-        With adb from a PC you can also attach the log of the session that went wrong:
-        `adb shell run-as com.ducvd89.bloodborne.nosso cat files/bbport/logs/android-game.log > android-game.log`
-        Drag the file into this box rather than pasting it.
+        No app: Menu → **Report a problem** salva um zip na pasta Download, com o aparelho, os ajustes e as duas últimas partidas. Arraste o zip para esta caixa.
+        A partir da versão 22, o app tira do log o endereço IP e o nome da conta online. **Em versões anteriores eles aparecem: atualize antes de enviar.**
+
+        In the app: Menu → **Report a problem** saves a zip in the Download folder, with your device, settings and the last two sessions. Drag it into this box.
+        Since version 22 the app takes your IP address and online account name out of the logs. **Older versions leave them in: update before you send one.**

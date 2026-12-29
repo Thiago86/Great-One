@@ -47,7 +47,7 @@ final class ReportDialog {
                 +"• the log and statistics of building the native code on this phone, if you did\n"
                 +"• the shaders the driver rejected, if any\n"
                 +"• the map's door log (door flag changes with your position), if Log door flags was on\n\n"
-                +"It does not hold your saves, game files, Lossless.dll or Steam account data. The logs can show folder "
+                +"Internet addresses and online account names are taken out of the logs. It does not hold your saves, game files, Lossless.dll or Steam account data. The logs can show folder "
                 +"names on your phone; look through the zip first if that matters to you.\n\n"
                 +"\"Open GitHub issue\" uploads the zip to a public file host (gofile.io) and links it in the issue. Anyone with the link can "
                 +"open it. \"Share zip\" does not upload anything.")

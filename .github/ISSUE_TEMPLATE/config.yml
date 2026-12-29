@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: How to install and use the app
+  - name: Como instalar e usar (português)
+    url: https://github.com/Thiago86/Great-One/blob/master/README.pt-BR.md#como-colocar-o-jogo-para-rodar
+    about: Instalação, pasta do jogo, idioma, ajustes e como jogar sem cooler.
+  - name: How to install and use the app (English)
     url: https://github.com/Thiago86/Great-One#how-to-get-the-game-running
-    about: Installing, choosing the game folder, the menu, Lossless Scaling and default settings.
+    about: Installing, choosing the game folder, language, settings and playing without a cooler.
