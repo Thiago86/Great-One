@@ -125,7 +125,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 21 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 22 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -160,15 +160,20 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 21 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 22 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
+
+## Problems and ideas
+
+Open an [issue](https://github.com/Thiago86/Great-One/issues), in Portuguese or English. For a problem, attach the zip that Menu → **Report a problem** saves. Use version 22 or later for it: older ones leave your IP address and online account name in the logs.
 
 ## Versions
 
 | Version | Date | What changed |
 |---|---|---|
+| **22** | Dec 29, 2026 | The logs no longer hold your IP address or your online account name; the heat notice only comes when the GPU is held below 30% of its clock. The game runs as in version 21 |
 | **21** | Dec 28, 2026 | The GPU driver draws straight into memory instead of in tiles; the picture is the same. A message on the screen when the phone is so hot that Android cut the GPU's clock |
 | **20** | Dec 28, 2026 | 30 real frames without frame generation, the way our Dark Souls 3 build stays steady; frame generation is one tap away in Menu → Bloodframe |
 | **19** | Dec 28, 2026 | Back to version 15's engine; the options that made version 16 slow are gone from the menu, and the test options are in Portuguese on a phone in Portuguese |
@@ -183,7 +188,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 21 are based on 2.5.1 (branches `versao-12` to `versao-21`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 22 are based on 2.5.1 (branches `versao-12` to `versao-22`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 

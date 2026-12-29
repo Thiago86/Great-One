@@ -1,17 +1,16 @@
-name: Feature request
-description: An idea for the app or the port.
+name: Ideia / Feature request
+description: Uma sugestão para o app ou para o jogo. / An idea for the app or the port.
 labels: [enhancement]
 body:
   - type: textarea
     id: idea
     attributes:
-      label: What would you like
-      description: What it should do, and why it would help you.
+      label: O que você gostaria / What would you like
+      description: O que faria e por que ajudaria você. Português ou inglês. / What it should do, and why it would help you.
     validations:
       required: true
   - type: input
     id: device
     attributes:
-      label: Your device
-      description: Helps when the idea is about a device, a controller or performance.
+      label: Seu celular / Your device
       placeholder: Galaxy S25 Ultra, Snapdragon 8 Elite

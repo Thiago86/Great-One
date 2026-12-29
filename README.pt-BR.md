@@ -125,7 +125,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 21 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 22 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -160,15 +160,20 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 21 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 22 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
+
+## Problemas e ideias
+
+Abra uma [issue](https://github.com/Thiago86/Great-One/issues), em português ou inglês. Para um problema, anexe o zip que Menu → **Report a problem** salva. Use a versão 22 ou mais nova para isso: as anteriores deixam o seu endereço IP e o nome da conta online nos logs.
 
 ## Versões
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **22** | 29/12/2026 | Os logs não levam mais o seu endereço IP nem o nome da sua conta online; o aviso de calor só aparece quando o chip gráfico fica abaixo de 30% da velocidade. O jogo roda como na versão 21 |
 | **21** | 28/12/2026 | O driver do chip gráfico desenha direto na memória em vez de em blocos; a imagem é a mesma. Um aviso na tela quando o celular está tão quente que o Android cortou a velocidade do chip gráfico |
 | **20** | 28/12/2026 | 30 quadros reais sem geração de quadros, do jeito que a nossa versão do Dark Souls 3 fica estável; a geração continua a um toque, em Menu → Bloodframe |
 | **19** | 28/12/2026 | Volta ao motor da 15; as opções que deixaram a 16 lenta saíram do menu, e as opções de teste aparecem em português no celular em português |
@@ -183,7 +188,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 21 usam a base 2.5.1 (branches de `versao-12` a `versao-21`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 22 usam a base 2.5.1 (branches de `versao-12` a `versao-22`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 
