@@ -72,6 +72,7 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Versão 19 | De novo o motor da 15, e igual a ela: de 55 a 58 na tela, com quedas. O chip gráfico ficou 95% ocupado a 443 MHz |
 | Versão 20 | 30 quadros reais, nenhum gerado. Só foi jogada na tomada, com a bateria a 43 °C: o Android segurou o chip gráfico entre 160 e 389 MHz, dos 1200 que ele tem, e deu de 16 a 29 FPS. A 443 MHz o quadro do jogo sozinho leva de 28,5 a 30 ms, então ali deve segurar os 30; ainda não foi jogada assim |
 | Versão 21 | A mais estável até agora: de 58 a 60 na tela por 10 minutos, com geração de quadros em 2× e GSR 2 em Performance, fora da tomada e começando a 32 °C. A bateria chegou a 42 °C. O trabalho do chip gráfico por quadro ficou igual ao da versão 19, então o mérito é principalmente do celular frio, com o chip gráfico entre 443 e 837 MHz |
+| Versão 21, sem geração de quadros | **Segurou os 30 FPS:** de 29,8 a 30,0 por 8 minutos, fora da tomada e começando quente, a 42 °C. A única queda, para 29,2, foi enquanto uma área carregava. O chip gráfico ficou ocupado de 61 a 68% do tempo. A bateria ainda esquentou, até 44 °C, perto do ponto em que o Android corta a velocidade do chip |
 
 ### Os ajustes que usamos
 
