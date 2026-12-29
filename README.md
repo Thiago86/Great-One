@@ -168,7 +168,7 @@ It installs beside the original app, with its own settings and saves.
 | **19** | Dec 28, 2026 | Back to version 15's engine; the options that made version 16 slow are gone from the menu, and the test options are in Portuguese on a phone in Portuguese |
 | **18** | Dec 28, 2026 | Version 17, and it opens |
 | **17** | Dec 28, 2026 | The pace of the frames is version 15's again, and heat no longer changes the FPS limit; memory work in small steps and the game's code kept in memory, both from our Bonfire build; test options in Portuguese; the log says what each long frame was doing |
-| **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 17 |
+| **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 19 |
 | **15** | Dec 25, 2026 | 60 on the screen when the phone gets hot (20 × 3), drawing steps in one piece, the log shows what else uses energy |
 | **14** | Dec 25, 2026 | Sharpening without copies, no empty passes, a steady 24 FPS when hot, lighter frame generation |
 | **13** | Dec 25, 2026 | A try at a ceiling for the CPU's clock (the S25 Ultra refused); the log shows where the GPU's time goes |

@@ -168,7 +168,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **19** | 28/12/2026 | Volta ao motor da 15; as opções que deixaram a 16 lenta saíram do menu, e as opções de teste aparecem em português no celular em português |
 | **18** | 28/12/2026 | A versão 17, agora abrindo |
 | **17** | 28/12/2026 | O ritmo dos quadros volta a ser o da 15, e o calor não muda mais o limite de FPS; memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; opções de teste em português; o log diz o que cada quadro demorado estava fazendo |
-| **16** | 28/12/2026 | Mais quadros gerados quando um do jogo atrasa; etapas de desenho inteiras desde o início. Deixou o jogo lento no S25 Ultra: use a 17 |
+| **16** | 28/12/2026 | Mais quadros gerados quando um do jogo atrasa; etapas de desenho inteiras desde o início. Deixou o jogo lento no S25 Ultra: use a 19 |
 | **15** | 25/12/2026 | 60 na tela quando o celular esquenta (20 × 3), etapas de desenho inteiras, o log mostra o que mais gasta energia |
 | **14** | 25/12/2026 | Nitidez sem cópias, etapas vazias fora, ritmo fixo de 24 FPS quando esquenta, geração de quadros mais leve |
 | **13** | 25/12/2026 | Tentativa de teto para o relógio do processador (o S25 Ultra recusou); o log mostra onde o chip gráfico gasta o tempo |
