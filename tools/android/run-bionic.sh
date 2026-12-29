@@ -375,6 +375,17 @@ if [ -n "$gpu_driver" ]; then
             if [ -f "$files/drivers/$gpu_driver/$driver_lib" ]; then
                 export BB_VULKAN_DRIVER="$files/drivers/$gpu_driver/$driver_lib"
                 echo "GPU driver: $gpu_driver (installed from a zip)"
+                # Turnip draws a render pass in tiles, or straight into memory (sysmem). By default it goes by an estimate of the
+                # memory traffic, from samples counted on the GPU, which this driver (Mesa a995eaeda4) counts wrong for a pass
+                # interrupted between two tiles; so the same pass can go one way now and the other way later. In tiles a pass is
+                # loaded and stored, and what it draws goes through the GPU once more for each tile its targets need.
+                # For the PC games it runs through DXVK and vkd3d the driver fixes this to straight into memory itself, as they
+                # "almost always" run better so; it does not know this one, which is of the same kind. The picture is the same.
+                # driver_tiles=1 in bbport.ini: the driver's own choice, as until version 20.
+                if [ "$(setting driver_tiles)" != 1 ] && [ -z "${TU_AUTOTUNE_ALGO:-}" ]; then
+                    export TU_AUTOTUNE_ALGO=prefer_sysmem
+                    echo "GPU driver: render passes straight into memory (TU_AUTOTUNE_ALGO=prefer_sysmem)"
+                fi
             else
                 echo "GPU driver $gpu_driver has no library: system driver"
             fi ;;

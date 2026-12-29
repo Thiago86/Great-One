@@ -42,6 +42,7 @@ Esta é a nossa versão, modificada desde dezembro de 2026 a partir de outro pro
 - **Marcadores de travamento desligados.** O chip gráfico fazia de 1.450 a 2.580 anotações por quadro, só para investigar travamentos.
 - **Menos memória parada.** Em celulares com até 12 GB, até 320 MB de memória de carga sem uso voltam para o sistema.
 - **Turnip Gen8 V37 nos Adreno 8xx.** O V41 travou o chip gráfico várias vezes no S25 Ultra; o V37 não travou no mesmo trecho.
+- **Um aviso quando o celular está quente demais.** O Android pode segurar o chip gráfico em 160 MHz, dos 1200 que ele tem, principalmente na tomada, e aí nenhuma versão roda bem. Agora o jogo avisa na tela, com a temperatura e o que fazer.
 - **Registro de consumo.** A cada 30 segundos o log do jogo recebe o consumo da bateria, a temperatura, a memória livre e o uso do processador. Desde a versão 15 ele também diz no que mais o celular está gastando energia: outros apps, rede, brilho da tela, acessórios USB, gravação de tela.
 - **Teto para o relógio do processador: o S25 Ultra recusa.** Para os mesmos 29 FPS, ele gastou 7,1 W com o processador acima de 2 GHz e 6,0 W entre 1,6 e 2 GHz, então valeria a pena segurar o relógio. Mas o sistema da Samsung recusou todos os caminhos que tentamos nas versões 13 e 14.
 
@@ -69,7 +70,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Versão 17 | Não abria: o APK levava um programa que precisava de uma função que o APK não tinha. Corrigido na 18, e a montagem agora confere isso |
 | Versão 18 | Pior que a 15: de 52 a 55 na tela, e defeitos na imagem. Ela levava o trabalho de memória da nossa versão do Dark Souls 3 no Bonfire e as etapas de desenho inteiras. Nenhum dos dois ajudou: aqui o chip gráfico precisa de uns 35 ms por quadro, e em 30 FPS só cabem 33 |
 | Versão 19 | De novo o motor da 15, e igual a ela: de 55 a 58 na tela, com quedas. O chip gráfico ficou 95% ocupado a 443 MHz |
-| Versão 20 | 30 quadros reais, nenhum gerado: o quadro do jogo sozinho leva de 28,5 a 30 ms no chip gráfico a 443 MHz, então deve segurar os 30. Ainda não foi jogada |
+| Versão 20 | 30 quadros reais, nenhum gerado. Só foi jogada na tomada, com a bateria a 43 °C: o Android segurou o chip gráfico entre 160 e 389 MHz, dos 1200 que ele tem, e deu de 16 a 29 FPS. A 443 MHz o quadro do jogo sozinho leva de 28,5 a 30 ms, então ali deve segurar os 30; ainda não foi jogada assim |
+| Versão 21 | A mesma coisa, com o driver desenhando direto na memória em vez de em blocos, como ele já faz sozinho nos jogos de PC. Ainda não foi jogada |
 
 ### Os ajustes que usamos
 
@@ -122,7 +124,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 20 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 21 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -157,7 +159,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 21 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 22 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -166,6 +168,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **21** | 28/12/2026 | O driver do chip gráfico desenha direto na memória em vez de em blocos; a imagem é a mesma. Um aviso na tela quando o celular está tão quente que o Android cortou a velocidade do chip gráfico |
 | **20** | 28/12/2026 | 30 quadros reais sem geração de quadros, do jeito que a nossa versão do Dark Souls 3 fica estável; a geração continua a um toque, em Menu → Bloodframe |
 | **19** | 28/12/2026 | Volta ao motor da 15; as opções que deixaram a 16 lenta saíram do menu, e as opções de teste aparecem em português no celular em português |
 | **18** | 28/12/2026 | A versão 17, agora abrindo |
@@ -179,7 +182,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 20 usam a base 2.5.1 (branches de `versao-12` a `versao-20`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 21 usam a base 2.5.1 (branches de `versao-12` a `versao-21`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 
