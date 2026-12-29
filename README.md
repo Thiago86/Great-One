@@ -71,7 +71,7 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Version 18 | Worse than 15: 52 to 55 on the screen, and glitches in the picture. It carried the memory work of our Dark Souls 3 build in Bonfire and drawing steps in one piece. Neither helped: the GPU needs about 35 ms for a frame here, and 30 FPS leave it 33 |
 | Version 19 | Version 15's engine again, and like it: 55 to 58 on the screen, with drops. The GPU was 95% busy at 443 MHz |
 | Version 20 | 30 real frames, none generated. Played only on the charger, with the battery at 43 °C: Android held the GPU at 160 to 389 of its 1200 MHz, and it gave 16 to 29 FPS. At 443 MHz the game's own frame takes the GPU 28.5 to 30 ms, so there it should hold 30; not played yet |
-| Version 21 | The same, with the GPU driver drawing straight into memory instead of in tiles, as it does by itself for PC games. Not played yet |
+| Version 21 | The steadiest so far: 58 to 60 on the screen for 10 minutes, with 2× frame generation and GSR 2 at Performance, off the charger and starting at 32 °C. The battery reached 42 °C. The GPU's work for a frame came out as in version 19, so the credit goes mostly to the cool phone, whose GPU ran at 443 to 837 MHz |
 
 ### The settings we use
 
@@ -83,7 +83,7 @@ A new installation starts with them:
 ### Playing without a cooler
 
 - **Keep the game out of Samsung's Gaming Hub.** On this phone the game ran slower and much hotter with it.
-- **Play off the charger.** Charging heats the battery on top of the game.
+- **Play off the charger, and start with a cool phone.** Charging heats the battery on top of the game. The same evening, with the same settings: 58 to 60 on the screen off the charger starting at 32 °C, 28 to 46 on the charger at 43 °C.
 - **Close floating videos.** They take memory and power while you play.
 - **Try the 24 FPS limit** with frame generation at 2× when the counter keeps jumping between 50 and 60: the screen gets an even 48, and the GPU, which cannot hold 30 once the phone lowers its clock, has room to spare.
 
