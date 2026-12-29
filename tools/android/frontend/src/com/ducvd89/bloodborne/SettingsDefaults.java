@@ -141,12 +141,18 @@ final class SettingsDefaults {
      *  bent the scenery. The marker holds the revision and is written last. Revision 2: VSync off (a late frame must not wait for
      *  the next refresh). Revision 4: the frame statistics and the GPU profile off, they cost CPU time (PowerLog stays). Revision 5:
      *  frame generation's flow scale from its default 0.75 to 0.60: at 1560x720 the motion is then searched at 936x432, the size the
-     *  game draws the scene in (918x424); above that there is no more detail to find, only more pixels. Another value is the player's own. */
+     *  game draws the scene in (918x424); above that there is no more detail to find, only more pixels. Another value is the player's own.
+     *  Revision 6: the switches of versions 14 to 16 of this fork that are gone from Debug options, or got another name, start from
+     *  their defaults again. Three had "(cooler)" in their names, which reads as "for playing with a cooler" in Portuguese; with one of
+     *  them off the GPU made every frame, the generated ones too, at the display's 3120x1440 instead of 1560x720. Revision 7: the
+     *  same once more, with the two switches of versions 17 and 18: version 19 has version 15's engine. */
     private static final String PROFILE_MARKER="nosso_performance";
+    private static final Set<String> RESET=new HashSet<>(java.util.Arrays.asList(
+        "cpu_ceiling","heat_pace","heat_mode","steady_screen","display_scaler","whole_passes","small_steps"));
     static void performanceProfile(File base) throws IOException {
         File marker=new File(base,PROFILE_MARKER), ini=new File(base,"bbport.ini");
         int done=revision(marker);
-        if (done>=5 || !ini.isFile()) return;
+        if (done>=7 || !ini.isFile()) return;
         Map<String,String> profile=new LinkedHashMap<>(), before=values(lines(ini));
         if (done<1) {
             profile.put("output_res","1560x720"); profile.put("preset","2"); profile.put("fps_limit","30");
@@ -156,16 +162,17 @@ final class SettingsDefaults {
         if (done<2) profile.put("vsync","0");
         if (done<4) { profile.put("debug_frame_stats","0"); profile.put("debug_gpu_profile","0"); }
         String flow=before.get("lsfg_flow_scale");
-        if (flow==null || flow.equals("0.75")) profile.put("lsfg_flow_scale","0.60");
+        if (done<5 && (flow==null || flow.equals("0.75"))) profile.put("lsfg_flow_scale","0.60");
         List<String> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
         for (String line:lines(ini)) {
             String key=keyOf(line);
+            if (key!=null && RESET.contains(key)) continue;
             if (key!=null && profile.containsKey(key)) { seen.add(key); out.add(key+"="+profile.get(key)); }
             else out.add(line);
         }
         for (Map.Entry<String,String> e:profile.entrySet()) if (!seen.contains(e.getKey())) out.add(e.getKey()+"="+e.getValue());
         write(ini,out);
-        List<String> mark=new ArrayList<>(); mark.add("5");
+        List<String> mark=new ArrayList<>(); mark.add("7");
         write(marker,mark);
         android.util.Log.i("Bloodborne","performance profile applied: "+profile);
     }

@@ -87,6 +87,8 @@ with zipfile.ZipFile(out/'unsigned.apk','a',compression=zipfile.ZIP_DEFLATED) as
     for p in sorted((out/'dex').glob('*.dex')): z.write(p,p.name)
     for p in sorted((out/'lib').rglob('*.so')): z.write(p,str(p.relative_to(out)))
 PY
+# No APK that cannot start.
+BB_NDK=$ndk bash tools/android/check_nosso_apk.sh "$out/unsigned.apk"
 "$bt/zipalign" -f 4 "$out/unsigned.apk" "$out/aligned.apk"
 if [[ -n ${NOSSO_KEYSTORE:-} ]]; then
     [[ -f $NOSSO_KEYSTORE && -f ${NOSSO_KEYSTORE_PASS_FILE:-} ]] \
