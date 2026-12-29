@@ -71,7 +71,7 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Versão 18 | Pior que a 15: de 52 a 55 na tela, e defeitos na imagem. Ela levava o trabalho de memória da nossa versão do Dark Souls 3 no Bonfire e as etapas de desenho inteiras. Nenhum dos dois ajudou: aqui o chip gráfico precisa de uns 35 ms por quadro, e em 30 FPS só cabem 33 |
 | Versão 19 | De novo o motor da 15, e igual a ela: de 55 a 58 na tela, com quedas. O chip gráfico ficou 95% ocupado a 443 MHz |
 | Versão 20 | 30 quadros reais, nenhum gerado. Só foi jogada na tomada, com a bateria a 43 °C: o Android segurou o chip gráfico entre 160 e 389 MHz, dos 1200 que ele tem, e deu de 16 a 29 FPS. A 443 MHz o quadro do jogo sozinho leva de 28,5 a 30 ms, então ali deve segurar os 30; ainda não foi jogada assim |
-| Versão 21 | A mesma coisa, com o driver desenhando direto na memória em vez de em blocos, como ele já faz sozinho nos jogos de PC. Ainda não foi jogada |
+| Versão 21 | A mais estável até agora: de 58 a 60 na tela por 10 minutos, com geração de quadros em 2× e GSR 2 em Performance, fora da tomada e começando a 32 °C. A bateria chegou a 42 °C. O trabalho do chip gráfico por quadro ficou igual ao da versão 19, então o mérito é principalmente do celular frio, com o chip gráfico entre 443 e 837 MHz |
 
 ### Os ajustes que usamos
 
@@ -83,7 +83,7 @@ Uma instalação nova já começa com eles:
 ### Para jogar sem cooler
 
 - **Deixe o jogo fora do Gaming Hub da Samsung.** Neste celular o jogo ficou mais lento e esquentou muito mais com ele.
-- **Jogue fora do carregador.** Carregar esquenta a bateria junto com o jogo.
+- **Jogue fora do carregador e comece com o celular frio.** Carregar esquenta a bateria junto com o jogo. Na mesma noite, com os mesmos ajustes: de 58 a 60 na tela fora da tomada, começando a 32 °C, e de 28 a 46 na tomada, a 43 °C.
 - **Feche vídeos flutuantes.** Eles ocupam memória e gastam energia enquanto você joga.
 - **Teste o limite de 24 FPS** com a geração de quadros em 2× quando o contador ficar pulando entre 50 e 60: a tela recebe 48 fixos, e o chip gráfico, que não segura 30 depois que o celular baixa o relógio dele, trabalha com folga.
 
