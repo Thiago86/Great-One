@@ -68,14 +68,15 @@ Snapdragon 8 Elite (Adreno 830), 12 GB de RAM, Android 17.
 | Versão 16 | Pior que a 15: lenta e com rastros na imagem. O ritmo novo fazia até três quadros gerados seguidos com o chip gráfico já atrasado, e uma opção com nome confuso fez ele voltar a ampliar a imagem. As duas coisas saíram na 17 |
 | Versão 17 | Não abria: o APK levava um programa que precisava de uma função que o APK não tinha. Corrigido na 18, e a montagem agora confere isso |
 | Versão 18 | Pior que a 15: de 52 a 55 na tela, e defeitos na imagem. Ela levava o trabalho de memória da nossa versão do Dark Souls 3 no Bonfire e as etapas de desenho inteiras. Nenhum dos dois ajudou: aqui o chip gráfico precisa de uns 35 ms por quadro, e em 30 FPS só cabem 33 |
-| Versão 19 | De novo o motor da 15, os mesmos arquivos; ainda não foi jogada |
+| Versão 19 | De novo o motor da 15, e igual a ela: de 55 a 58 na tela, com quedas. O chip gráfico ficou 95% ocupado a 443 MHz |
+| Versão 20 | 30 quadros reais, nenhum gerado: o quadro do jogo sozinho leva de 28,5 a 30 ms no chip gráfico a 443 MHz, então deve segurar os 30. Ainda não foi jogada |
 
 ### Os ajustes que usamos
 
-Uma instalação nova já começa com eles, menos a geração de quadros:
+Uma instalação nova já começa com eles:
 
 - **Graphics settings:** resolução 720p, GSR 2 em Balanced, limite de 30 FPS, VSync desligado, Model detail em Game default, Texture quality em Auto, efeitos desligados.
-- **Bloodframe:** LSFG 3.1 em 2×, flow scale 0.60, performance mode e FP16 ligados. Ele começa desligado porque precisa do seu próprio `Lossless.dll`.
+- **Bloodframe:** desligado, para 30 fixos. Com ele ligado (LSFG 3.1 em 2×, flow scale 0.60, performance mode e FP16, com o seu próprio `Lossless.dll`) a tela recebe até 60, e só segura isso com o celular frio: depois que o calor baixa o relógio do chip gráfico, o quadro do jogo e o gerado juntos levam mais que os 33 ms disponíveis.
 
 ### Para jogar sem cooler
 
@@ -121,7 +122,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 ## Ajustes
 
 - **Render resolution** define o tamanho da cena em relação à saída: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Quanto menor, mais leve e mais borrado.
-- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 19 ele deforma o cenário, o que o código da 2.5.2 corrige.
+- **Model detail:** o padrão do jogo é o mais fiel. "Lowest" desenha modelos distantes mais simples e alivia o chip gráfico; até a versão 20 ele deforma o cenário, o que o código da 2.5.2 corrige.
 - **Acima de 1080p** o jogo usa muito mais memória: evite com 12 GB de RAM ou menos.
 
 ### Geração de quadros
@@ -129,7 +130,7 @@ Se a geração parar no meio, o app oferece **Continue the build** na próxima v
 - **Lossless Scaling (LSFG 3.1)**, o padrão, usa o seu próprio `Lossless.dll`.
 - **MAKO-FG** (experimental) não precisa de arquivo nenhum.
 
-Recomendado: 2×, performance mode e FP16 ligados. **8-bit images** corta pela metade as cópias da geração de quadros; é novo e começa desligado.
+Se for usar: 2×, performance mode e FP16 ligados. **8-bit images** corta pela metade as cópias da geração de quadros; é novo e começa desligado.
 
 ### Drivers do chip gráfico
 
@@ -156,7 +157,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # uma vez: NDK e bibliotecas nativas
 bash tools/android/build_bionic.sh           # o processo do jogo e as ferramentas
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 19 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 20 out/Great-One.apk
 ```
 
 O app é instalado ao lado do original, com ajustes e saves próprios.
@@ -165,6 +166,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| **20** | 28/12/2026 | 30 quadros reais sem geração de quadros, do jeito que a nossa versão do Dark Souls 3 fica estável; a geração continua a um toque, em Menu → Bloodframe |
 | **19** | 28/12/2026 | Volta ao motor da 15; as opções que deixaram a 16 lenta saíram do menu, e as opções de teste aparecem em português no celular em português |
 | **18** | 28/12/2026 | A versão 17, agora abrindo |
 | **17** | 28/12/2026 | O ritmo dos quadros volta a ser o da 15, e o calor não muda mais o limite de FPS; memória em passos pequenos e código do jogo mantido na memória, os dois da nossa versão no Bonfire; opções de teste em português; o log diz o que cada quadro demorado estava fazendo |
@@ -177,7 +179,7 @@ O app é instalado ao lado do original, com ajustes e saves próprios.
 | **9 e 10** | 22/12/2026 | Turnip Gen8 V37 dentro do app para os Adreno 8xx |
 | **1 a 8** | 22/12/2026 | Dublagem brasileira, login no The Hunter's Dream, ajustes iniciais |
 
-As versões até a 19 usam a base 2.5.1 (branches de `versao-12` a `versao-19`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
+As versões até a 20 usam a base 2.5.1 (branches de `versao-12` a `versao-20`). O código do branch principal já está na 2.5.2 e ainda não foi testado no celular; ao instalar, o app pede para gerar o código nativo uma vez.
 
 ## Créditos e licença
 

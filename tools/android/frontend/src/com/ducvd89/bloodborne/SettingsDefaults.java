@@ -145,14 +145,17 @@ final class SettingsDefaults {
      *  Revision 6: the switches of versions 14 to 16 of this fork that are gone from Debug options, or got another name, start from
      *  their defaults again. Three had "(cooler)" in their names, which reads as "for playing with a cooler" in Portuguese; with one of
      *  them off the GPU made every frame, the generated ones too, at the display's 3120x1440 instead of 1560x720. Revision 7: the
-     *  same once more, with the two switches of versions 17 and 18: version 19 has version 15's engine. */
+     *  same once more, with the two switches of versions 17 and 18: version 19 has version 15's engine. Revision 8: frame generation
+     *  off, as the player asked for the steadiness of our Dark Souls 3 build, which shows 30 real frames a second and generates none.
+     *  With it on, a Galaxy S25 Ultra whose GPU the heat holds at 443 MHz needs 35 to 37 ms for a frame of the game and its generated
+     *  one, and 30 a second leave it 33; the game's own frame alone takes 28.5 to 30. True when this start switched it off. */
     private static final String PROFILE_MARKER="nosso_performance";
     private static final Set<String> RESET=new HashSet<>(java.util.Arrays.asList(
         "cpu_ceiling","heat_pace","heat_mode","steady_screen","display_scaler","whole_passes","small_steps"));
-    static void performanceProfile(File base) throws IOException {
+    static boolean performanceProfile(File base) throws IOException {
         File marker=new File(base,PROFILE_MARKER), ini=new File(base,"bbport.ini");
         int done=revision(marker);
-        if (done>=7 || !ini.isFile()) return;
+        if (done>=8 || !ini.isFile()) return false;
         Map<String,String> profile=new LinkedHashMap<>(), before=values(lines(ini));
         if (done<1) {
             profile.put("output_res","1560x720"); profile.put("preset","2"); profile.put("fps_limit","30");
@@ -161,6 +164,7 @@ final class SettingsDefaults {
         }
         if (done<2) profile.put("vsync","0");
         if (done<4) { profile.put("debug_frame_stats","0"); profile.put("debug_gpu_profile","0"); }
+        profile.put("lsfg_multiplier","0");
         String flow=before.get("lsfg_flow_scale");
         if (done<5 && (flow==null || flow.equals("0.75"))) profile.put("lsfg_flow_scale","0.60");
         List<String> out=new ArrayList<>(); Set<String> seen=new HashSet<>();
@@ -172,9 +176,11 @@ final class SettingsDefaults {
         }
         for (Map.Entry<String,String> e:profile.entrySet()) if (!seen.contains(e.getKey())) out.add(e.getKey()+"="+e.getValue());
         write(ini,out);
-        List<String> mark=new ArrayList<>(); mark.add("7");
+        List<String> mark=new ArrayList<>(); mark.add("8");
         write(marker,mark);
         android.util.Log.i("Bloodborne","performance profile applied: "+profile);
+        String frames=before.get("lsfg_multiplier");
+        return frames!=null && frames.matches("[234]");
     }
 
     /** Applies the defaults in base (the bbport directory) when this revision has not been yet. Does
