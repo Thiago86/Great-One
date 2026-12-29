@@ -42,6 +42,7 @@ This is our version, changed since December 2026 from another project ([credits]
 - **GPU hang markers are off.** The GPU wrote 1,450 to 2,580 notes per frame, only to investigate hangs.
 - **Less memory held.** On phones with up to 12 GB, up to 320 MB of idle upload memory goes back to the system.
 - **Turnip Gen8 V37 on Adreno 8xx.** V41 lost the GPU several times on the S25 Ultra; V37 did not in the same place.
+- **A notice when the phone is too hot.** Android can hold the GPU at 160 of its 1200 MHz, most of all on the charger, and then no version runs well. The game now says so on the screen, with the temperature and what to do.
 - **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording.
 - **A ceiling for the CPU's clock: the S25 Ultra refuses it.** For the same 29 FPS it drew 7.1 W with the CPU above 2 GHz and 6.0 W between 1.6 and 2 GHz, so holding the clock down would pay off. But Samsung's system refused every way we tried in versions 13 and 14.
 
@@ -69,7 +70,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Version 17 | Did not open: its APK carried a program that needed a function the APK did not have. Fixed in 18, and the build now checks for it |
 | Version 18 | Worse than 15: 52 to 55 on the screen, and glitches in the picture. It carried the memory work of our Dark Souls 3 build in Bonfire and drawing steps in one piece. Neither helped: the GPU needs about 35 ms for a frame here, and 30 FPS leave it 33 |
 | Version 19 | Version 15's engine again, and like it: 55 to 58 on the screen, with drops. The GPU was 95% busy at 443 MHz |
-| Version 20 | 30 real frames, none generated: the game's own frame takes the GPU 28.5 to 30 ms at 443 MHz, so it should hold 30. Not played yet |
+| Version 20 | 30 real frames, none generated. Played only on the charger, with the battery at 43 °C: Android held the GPU at 160 to 389 of its 1200 MHz, and it gave 16 to 29 FPS. At 443 MHz the game's own frame takes the GPU 28.5 to 30 ms, so there it should hold 30; not played yet |
+| Version 21 | The same, with the GPU driver drawing straight into memory instead of in tiles, as it does by itself for PC games. Not played yet |
 
 ### The settings we use
 
@@ -122,7 +124,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 20 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 21 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -157,7 +159,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 20 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.1.apk 21 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
@@ -166,6 +168,7 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
+| **21** | Dec 28, 2026 | The GPU driver draws straight into memory instead of in tiles; the picture is the same. A message on the screen when the phone is so hot that Android cut the GPU's clock |
 | **20** | Dec 28, 2026 | 30 real frames without frame generation, the way our Dark Souls 3 build stays steady; frame generation is one tap away in Menu → Bloodframe |
 | **19** | Dec 28, 2026 | Back to version 15's engine; the options that made version 16 slow are gone from the menu, and the test options are in Portuguese on a phone in Portuguese |
 | **18** | Dec 28, 2026 | Version 17, and it opens |
@@ -179,7 +182,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 20 are based on 2.5.1 (branches `versao-12` to `versao-20`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 21 are based on 2.5.1 (branches `versao-12` to `versao-21`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 

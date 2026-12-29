@@ -22,7 +22,8 @@ import java.util.Map;
  *  thermal status, the frames shown, the game's CPU use (by thread, and the share on the fastest cores) and the app's own,
  *  the CPU clocks, where the phone lets an app read it the GPU's load, the free memory and the display's refresh rate, and
  *  what else is going on (PhoneUse). With it a change can be judged by what it does to the heat.
- *  A few hundred small reads a minute on a thread of its own; nothing while the game is held (in the background). */
+ *  A few hundred small reads a minute on a thread of its own; nothing while the game is held (in the background).
+ *  It also tells the player when the phone's heat control holds the GPU so low that no version of the game can run well. */
 final class PowerLog {
     interface Sink { void line(String text); }
     interface Held { boolean held(); }
@@ -36,6 +37,11 @@ final class PowerLog {
     /** The GPU's clocks, and what the phone's heat control holds it to: these change while the phone gets hot. */
     private static final String[] GPU_TABLES={KGSL+"freq_table_mhz",KGSL+"gpu_available_frequencies",KGSL+"devfreq/available_frequencies"};
     private static final String[] GPU_CAPS={KGSL+"thermal_pwrlevel",KGSL+"max_clock_mhz",KGSL+"max_pwrlevel",KGSL+"devfreq/max_freq",KGSL+"temp"};
+
+    /** Below this share of its highest clock the GPU cannot draw 30 frames a second of this game: a Galaxy S25 Ultra on its
+     *  charger at 43 C was held at 160 to 389 of 1200 MHz (16 to 29 frames), and at 443 it still plays. */
+    static final double CUT=0.35;
+    private static final long TELL_AGAIN_NS=300_000_000_000L;
 
     private final Activity activity;
     private final int pid;
@@ -79,6 +85,35 @@ final class PowerLog {
         int i=0; while (i<text.length() && !Character.isDigit(text.charAt(i))) ++i;
         int end=i; while (end<text.length() && end-i<18 && Character.isDigit(text.charAt(end))) ++end;
         return end==i ? -1 : Long.parseLong(text.substring(i,end));
+    }
+
+    /** The highest clock of a table of them in MHz (or in Hz), or -1. */
+    static long topMhz(String table) {
+        long top=-1;
+        if (table!=null) for (String word:table.trim().split("[^0-9]+")) if (!word.isEmpty() && word.length()<16) top=Math.max(top,Long.parseLong(word));
+        return top>=1000000 ? top/1000000 : top;
+    }
+    /** What the player reads while the heat control holds the GPU below CUT of its highest clock; null when it does not. */
+    static String heat(long capMhz,long topMhz,double batteryC,boolean plugged,boolean portuguese) {
+        if (capMhz<=0 || topMhz<=0 || capMhz>=topMhz*CUT) return null;
+        String at=batteryC>0 ? String.format(Locale.ROOT,"%.0f °C",batteryC) : null;
+        return portuguese
+            ? "Celular quente"+(at==null ? "" : " ("+at+")")+": o Android segurou o chip gráfico em "+capMhz+" MHz, e ele vai até "+topMhz+". O jogo trava até esfriar. "
+              +(plugged ? "Tire da tomada e espere uns minutos." : "Dê uma pausa de uns minutos.")
+            : "Hot phone"+(at==null ? "" : " ("+at+")")+": Android holds the graphics chip at "+capMhz+" MHz, and it can do "+topMhz+". The game stutters until it cools down. "
+              +(plugged ? "Unplug it and wait a few minutes." : "Give it a break of a few minutes.");
+    }
+    private void tell(String text) {
+        sink.line("Heat notice: "+text);
+        activity.runOnUiThread(() -> { if (!activity.isFinishing()) android.widget.Toast.makeText(activity,text,android.widget.Toast.LENGTH_LONG).show(); });
+    }
+    private Intent battery() {
+        try { return activity.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); } catch (RuntimeException e) { return null; }
+    }
+    /** heat() with what the phone says now. */
+    private String heatNow(long top,Intent battery,byte[] buffer) {
+        return heat(number(new File(KGSL+"max_clock_mhz"),buffer),top,battery==null ? 0 : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10.0,
+            battery!=null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0,"pt".equals(Locale.getDefault().getLanguage()));
     }
 
     /** A line of /proc/meminfo in MB ("MemAvailable:   1195008 kB"), or -1. */
@@ -210,9 +245,10 @@ final class PowerLog {
             if (gpuClockFile==null && name.matches(".*(gpuclk|clock_mhz|cur_freq|gpu_clock)")) gpuClockFile=new File(name);
         }
         sink.line("Power log: GPU files an app can read here: "+(open.length()==0 ? "none" : open));
+        long top=-1;
         for (String name:GPU_TABLES) {
             String table=read(new File(name),buffer);
-            if (table!=null) { sink.line("Power log: "+name.substring(name.lastIndexOf('/')+1)+": "+table.trim()); break; }
+            if (table!=null) { sink.line("Power log: "+name.substring(name.lastIndexOf('/')+1)+": "+table.trim()); top=topMhz(table); break; }
         }
 
         for (String line:phone.start()) sink.line(line);
@@ -225,6 +261,10 @@ final class PowerLog {
         long frames=BbPresent.framesIfLoaded(), at=System.nanoTime(), own=android.os.Process.getElapsedCpuTime();
         cpu.add(threads(buffer),fastest); cpu.clear();
         phone.begin();
+        // Said at the start of a game when it holds already, later after two looks in a row, and again after five minutes.
+        int cut=0; boolean told=false; long toldAt=0;
+        String hot=heatNow(top,battery(),buffer);
+        if (hot!=null) { tell(hot); told=true; toldAt=System.nanoTime(); }
         while (!stopped) {
             Thread.sleep(SAMPLE_MS);
             if (held.held()) {
@@ -245,8 +285,10 @@ final class PowerLog {
             if (hertz>0) { gpuClock+=hertz>=1000000 ? hertz/1e6 : hertz; ++gpuClocks; } // Hz, or MHz already
             int rate=refreshRate();
             if (rate>0) rates.add(rate);
-            Intent battery=null;
-            try { battery=activity.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); } catch (RuntimeException ignored) {}
+            Intent battery=battery();
+            hot=heatNow(top,battery,buffer);
+            cut=hot==null ? 0 : cut+1;
+            if (cut>=2 && (!told || System.nanoTime()-toldAt>=TELL_AGAIN_NS)) { tell(hot); told=true; toldAt=System.nanoTime(); }
             int millivolts=battery==null ? 0 : battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE,0);
             long raw=bm==null ? 0 : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
             if (raw!=0 && raw!=Integer.MIN_VALUE && millivolts>0) {
