@@ -72,6 +72,7 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Version 19 | Version 15's engine again, and like it: 55 to 58 on the screen, with drops. The GPU was 95% busy at 443 MHz |
 | Version 20 | 30 real frames, none generated. Played only on the charger, with the battery at 43 °C: Android held the GPU at 160 to 389 of its 1200 MHz, and it gave 16 to 29 FPS. At 443 MHz the game's own frame takes the GPU 28.5 to 30 ms, so there it should hold 30; not played yet |
 | Version 21 | The steadiest so far: 58 to 60 on the screen for 10 minutes, with 2× frame generation and GSR 2 at Performance, off the charger and starting at 32 °C. The battery reached 42 °C. The GPU's work for a frame came out as in version 19, so the credit goes mostly to the cool phone, whose GPU ran at 443 to 837 MHz |
+| Version 21, without frame generation | **30 FPS held:** 29.8 to 30.0 for 8 minutes, off the charger and starting hot, at 42 °C. The one dip, to 29.2, was while an area loaded. The GPU was busy 61 to 68% of the time. The battery still warmed up, to 44 °C, close to where Android cuts the GPU's clock |
 
 ### The settings we use
 
