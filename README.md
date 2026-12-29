@@ -68,14 +68,15 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Version 16 | Worse than 15: slow, with ghosts in the picture. Its new pace made up to three generated frames in a row for a GPU that was already late, and an option with a confusing name made the GPU enlarge the picture again. Both are gone in version 17 |
 | Version 17 | Did not open: its APK carried a program that needed a function the APK did not have. Fixed in 18, and the build now checks for it |
 | Version 18 | Worse than 15: 52 to 55 on the screen, and glitches in the picture. It carried the memory work of our Dark Souls 3 build in Bonfire and drawing steps in one piece. Neither helped: the GPU needs about 35 ms for a frame here, and 30 FPS leave it 33 |
-| Version 19 | Version 15's engine again, the very same files; not played yet |
+| Version 19 | Version 15's engine again, and like it: 55 to 58 on the screen, with drops. The GPU was 95% busy at 443 MHz |
+| Version 20 | 30 real frames, none generated: the game's own frame takes the GPU 28.5 to 30 ms at 443 MHz, so it should hold 30. Not played yet |
 
 ### The settings we use
 
-A new installation starts with them, except for frame generation:
+A new installation starts with them:
 
 - **Graphics settings:** 720p, GSR 2 Balanced, 30 FPS limit, VSync off, Model detail Game default, Texture quality Auto, effects off.
-- **Bloodframe:** LSFG 3.1 at 2×, flow scale 0.60, performance mode and FP16 on. It starts off, because it needs your own `Lossless.dll`.
+- **Bloodframe:** off, for a steady 30. With it on (LSFG 3.1 at 2×, flow scale 0.60, performance mode and FP16, your own `Lossless.dll`) the screen gets up to 60, and it holds them only while the phone is cool: once the heat lowers the GPU's clock, the frame and the generated one together take more than the 33 ms there are.
 
 ### Playing without a cooler
 
@@ -121,7 +122,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 19 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 20 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -129,7 +130,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 - **Lossless Scaling (LSFG 3.1)**, the default, uses your own `Lossless.dll`.
 - **MAKO-FG** (experimental) needs no file.
 
-Recommended: 2×, performance mode and FP16 on. **8-bit images** halves what frame generation copies; it is new and starts off.
+If you use it: 2×, performance mode and FP16 on. **8-bit images** halves what frame generation copies; it is new and starts off.
 
 ### GPU drivers
 
@@ -156,7 +157,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 20 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 21 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
@@ -165,6 +166,7 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
+| **20** | Dec 28, 2026 | 30 real frames without frame generation, the way our Dark Souls 3 build stays steady; frame generation is one tap away in Menu → Bloodframe |
 | **19** | Dec 28, 2026 | Back to version 15's engine; the options that made version 16 slow are gone from the menu, and the test options are in Portuguese on a phone in Portuguese |
 | **18** | Dec 28, 2026 | Version 17, and it opens |
 | **17** | Dec 28, 2026 | The pace of the frames is version 15's again, and heat no longer changes the FPS limit; memory work in small steps and the game's code kept in memory, both from our Bonfire build; test options in Portuguese; the log says what each long frame was doing |
@@ -177,7 +179,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 19 are based on 2.5.1 (branches `versao-12` to `versao-19`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 20 are based on 2.5.1 (branches `versao-12` to `versao-20`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 
