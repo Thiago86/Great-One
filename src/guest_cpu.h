@@ -108,16 +108,6 @@ int guest_cpu_is_native(void);
 /* Where the guest CPU gets the game's last panic text from when it has to stop the game (the runtime's runtime_panic_text: one line, 0 when there is
  * none). Optional; a no-op on x86-64 hosts. */
 void guest_cpu_set_panic_text(size_t (*get)(char *out, size_t size));
-/* Great-One: where the calling thread's guest stack pointer and last return can be read from another thread, as its code last stored them
- * (before a call, after a return), its guest stack, and the functions of the game's image (offsets, ascending: start, end, first
- * unit, units). 0: not on this host. The addresses hold while the thread lives (src/runtime_mainrec.c). */
-typedef struct {
-    const uint64_t *rsp, *rip;
-    uintptr_t stack_top, stack_size;
-    const uint32_t (*funcs)[4];
-    uint64_t func_count;
-} GuestWatch;
-int guest_cpu_watch(GuestWatch *watch);
 /* The guest's time stamp counter (RDTSC) and its frequency in Hz. */
 uint64_t guest_cpu_tsc(void);
 uint64_t guest_cpu_tsc_frequency(void);

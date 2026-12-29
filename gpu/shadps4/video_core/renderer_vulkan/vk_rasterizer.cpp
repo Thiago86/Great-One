@@ -38,8 +38,6 @@
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_shader_v2.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
-#include "video_core/renderer_vulkan/vk_gpu_time.h"
-#include "bbport_reaper.h"
 #include "bbport_threads.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -90,7 +88,6 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     memory->SetRasterizer(this);
 
     GpuProfiler::Init(instance, scheduler);
-    GpuTime::Init(instance, scheduler); // Great-One
     if (DrawPipeWanted()) {
         constant_ring = std::make_unique<ConstantRing>(instance, scheduler);
         draw_pipe = std::make_unique<DrawPipe>(&RunDrawPacket, this);
@@ -126,12 +123,10 @@ bool Rasterizer::ReclaimMemory(void* rasterizer) {
     auto& self = *static_cast<Rasterizer*>(rasterizer);
     // Pending operations run on the thread that records (as PublishSignals): the draw recording
     // thread, or the GPU command thread while that one is idle.
-    bool freed = false;
-    if (DrawPipe::OnStageB() || (self.OnStageA() && self.DrawPipeIdle())) {
-        freed = self.scheduler.ReclaimFinished();
+    if (!(DrawPipe::OnStageB() || (self.OnStageA() && self.DrawPipeIdle()))) {
+        return false;
     }
-    // Great-One: what those operations destroy is freed on the reaper's thread, and there may be more on its way.
-    return BbReaper::Drain() || freed;
+    return self.scheduler.ReclaimFinished();
 }
 
 bool Rasterizer::HonestLabels() {

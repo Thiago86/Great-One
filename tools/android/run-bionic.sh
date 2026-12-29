@@ -296,20 +296,6 @@ if [ -z "${BB_STAGING_KEEP_MB:-}" ]; then
 fi
 export BB_STAGING_KEEP_MB
 echo "Upload memory: $BB_STAGING_KEEP_MB MB kept"
-# Memory work in small steps (small_steps, on by default; from our Dark Souls 3 build in Bonfire): a frame that had to move,
-# share or give back a lot of memory at once was a long one. On: copies of game memory go back 16 MB a submission at most
-# (BB_VRAM_RETURN_STEP_MB) and are packed together in small steps, from 192 MB of holes on (BB_ARENA_REPACK_MB); a new area's
-# memory is shared with the GPU over several frames (BB_UMA_PROMOTE_MS); a thread of its own frees GPU memory (BB_REAPER);
-# small images share blocks of 16 MB instead of 64 (BB_VMA_BLOCK_MB); the game's code stays in memory of its own, where Android
-# cannot drop it when memory is short (BB_CODE_KEEP, src/runtime_code.c); and no draw is prepared that the GPU thread has
-# passed (BB_PREP_SKIP_PASSED). bionic-local.sh can set each of them.
-if [ "$(setting small_steps)" = 0 ]; then
-    export BB_VRAM_RETURN_STEP_MB=0 BB_UMA_PROMOTE_MS=0 BB_REAPER=0 BB_CODE_KEEP=0
-    echo "Memory work in small steps: off"
-else
-    export BB_ARENA_REPACK_MB=${BB_ARENA_REPACK_MB:-192} BB_VMA_BLOCK_MB=${BB_VMA_BLOCK_MB:-16} BB_PREP_SKIP_PASSED=${BB_PREP_SKIP_PASSED:-1}
-    echo "Memory work in small steps: on"
-fi
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows
 # the temperature, and BB_GPU_FLOOR=0 turns it off. Turnip has no such extension: BB_GPU_FLOOR set here
 # (100: max, 1-99: percent) becomes TU_KGSL_PWR_CONSTRAINT, which only a Turnip built with
@@ -441,17 +427,16 @@ if [ "$(setting debug_shader_v2)" != 0 ]; then export BB_SHADER_V2=on; dbg_v2=on
 if [ "$(setting debug_frame_stats)" = 1 ]; then export BB_FRAME_STATS=1; dbg_stats=on; fi
 if [ "$(setting debug_gpu_profile)" = 1 ]; then export BB_GPU_PROFILE=1; dbg_profile=on
 else export BB_GPU_PROFILE=${BB_GPU_PROFILE:-sample}; fi # three samples of 3 s a session (vk_gpu_profiler.h)
-# Two trials that are off unless bbport.ini asks for them, and in no menu: nothing changes the frame rate or the pace of the
-# frames unless the player does. cpu_ceiling=1: a ceiling on the CPU's clocks (gpu/shim/bbport_clock_cap.h), which the Galaxy S25
-# Ultra refuses; the search for a better hint to Android that came after the refusal gave another answer every time. heat_mode=1:
-# 20 real frames and two generated ones for each while the phone is hot (gpu/shim/bbport_pace.h).
+# Three experiments that are off unless bbport.ini asks for them, and in no menu. The engine then does what it did in the eight
+# minutes version 15 was played on a Galaxy S25 Ultra. cpu_ceiling=1: a ceiling on the CPU's clocks (gpu/shim/bbport_clock_cap.h),
+# which that phone refuses, and then a search for a better hint to Android, which ended with the usual one. heat_mode=1: 20 real
+# frames and two generated ones for each while the phone is hot (gpu/shim/bbport_pace.h); it never came to that. whole_passes=1:
+# render passes that a copy would end stay whole (gpu/shim/bbport_gpu_trial.h); it waited for the kernel's GPU load for good, and
+# version 18 measured no gain there: 26.0 ms of the GPU for a frame with it, 25.6 without.
 if [ "$(setting cpu_ceiling)" != 1 ]; then export BB_CPU_CAP=0; fi
 if [ "$(setting heat_mode)" != 1 ]; then export BB_HEAT_MODE=0; fi
-# Render passes that a copy would end stay whole, tried against the old way in the game (gpu/shim/bbport_gpu_trial.h):
-# whole_passes, on by default.
-dbg_passes=on
-if [ "$(setting whole_passes)" = 0 ]; then export BB_SPLIT_PASSES=0; dbg_passes=off; fi
-echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, whole drawing steps $dbg_passes, shader v2 $dbg_v2, frame stats $dbg_stats, GPU profile $dbg_profile"
+if [ "$(setting whole_passes)" != 1 ]; then export BB_SPLIT_PASSES=0; fi
+echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, shader v2 $dbg_v2, frame stats $dbg_stats, GPU profile $dbg_profile"
 # ---- Online play ----
 # The app (OnlineSettings.java, Menu -> Online) passes BB_ONLINE=1 and the chosen pool's variables in this process's environment
 # (BB_NET_GEN=20, BB_NET_DEVICE_ID, BB_USER_NAME, BB_ONLINE_LOG=1 for the detailed log, BB_NET_BACKEND=thd for The Hunter's Dream, BB_SHADNET_* / BB_BBSC / BB_COMMUNITY_SERVER for Seamless Hunt,

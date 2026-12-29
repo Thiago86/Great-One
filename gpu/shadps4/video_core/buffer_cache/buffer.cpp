@@ -11,7 +11,6 @@
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "video_core/buffer_cache/vram_pressure.h"
-#include "bbport_reaper.h" // Great-One
 #include "bbport_toggles.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "bbport_guest_memory.h"
@@ -144,17 +143,11 @@ UniqueBuffer::~UniqueBuffer() {
 }
 
 void UniqueBuffer::Destroy() {
-    const u64 bytes = stats_bytes;
     if (stats_bytes) {
         CountBuffer(stats_kind, stats_bytes, false);
         stats_bytes = 0;
     }
-    if (allocation && bytes >= 1_MB) {
-        // Great-One: a large one (a 16 MiB block of an upload ring) on the reaper's thread, as the images.
-        BbReaper::Push(bytes, [allocator = allocator, buffer = static_cast<VkBuffer>(buffer), allocation = allocation] {
-            vmaDestroyBuffer(allocator, buffer, allocation);
-        });
-    } else if (allocation) {
+    if (allocation) {
         vmaDestroyBuffer(allocator, buffer, allocation);
     } else if (buffer) {
         device.destroyBuffer(buffer);

@@ -34,8 +34,6 @@ This is our version, changed since December 2026 from another project ([credits]
 
 - **Sharpening without copies.** With GSR 2, the whole frame was written to memory four times until it was sharpened and ready. Now it is written once. In 24 frames compared on a computer, with sharpness at 0.60, no color changed by more than 1 level in 255.
 - **No empty passes.** The game asks for about 12 draws a frame that go nowhere, and each one cost the GPU a pass that drew nothing. They are gone, and a frame's commands go out in a few blocks instead of 20.
-- **Memory work in small steps.** When the game entered a new area or gave memory back, the engine did all of it in one frame. In one log, copies went back in batches of up to 65 MB, 16 KB at a time. Now it does a little per frame, a separate task frees memory, and the game's code stays in memory when the phone runs short of it. With the same test sequence on a computer, the largest batch went from 7,756 memory changes to 289. This comes from our Dark Souls 3 build in Bonfire.
-- **Drawing steps in one piece.** The game's copies cut its biggest drawing step into about 27 pieces a frame, and at every cut the GPU had to save the picture's layers and load them again. Now the copies go first and the step stays whole. In version 15 this never switched on on the S25 Ultra, because the phone kept telling the app that the GPU was at 0%. Since version 16 it is on from the start, and in the first minutes the app compares both ways by itself and keeps the one that costs less.
 - **Lighter frame generation.** The motion search uses the size the game draws the scene in, not a larger one: the default flow scale went from 0.75 to 0.60.
 - **A 60 Hz screen without frame generation.** It used to stay at 120 Hz for nothing.
 - **The screen enlarges the picture, not the GPU.** At 720p a finished frame is 1560×720 on the S25 Ultra. The GPU used to enlarge each one to 3120×1440, frame generation included. Those steps now handle a quarter of the pixels.
@@ -44,10 +42,10 @@ This is our version, changed since December 2026 from another project ([credits]
 - **GPU hang markers are off.** The GPU wrote 1,450 to 2,580 notes per frame, only to investigate hangs.
 - **Less memory held.** On phones with up to 12 GB, up to 320 MB of idle upload memory goes back to the system.
 - **Turnip Gen8 V37 on Adreno 8xx.** V41 lost the GPU several times on the S25 Ultra; V37 did not in the same place.
-- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording. Since version 17 it has the GPU's time for each frame, and each frame that took too long has a line saying what it was doing.
+- **Power log.** Every 30 seconds the game's log gets the battery power, the temperature, the free memory and the CPU use. Since version 15 it also says what else the phone is spending energy on: other apps, network, screen brightness, USB accessories, screen recording.
 - **A ceiling for the CPU's clock: the S25 Ultra refuses it.** For the same 29 FPS it drew 7.1 W with the CPU above 2 GHz and 6.0 W between 1.6 and 2 GHz, so holding the clock down would pay off. But Samsung's system refused every way we tried in versions 13 and 14.
 
-The small memory steps, the whole drawing steps and the hang markers can be switched in Menu → **Debug options**. The FPS limit is yours: nothing lowers it by itself.
+The FPS limit is yours: nothing lowers it by itself.
 
 ## Tested on the Galaxy S25 Ultra
 
@@ -69,7 +67,8 @@ Snapdragon 8 Elite (Adreno 830), 12 GB of RAM, Android 17.
 | Textures with little memory | Fixed in version 12: none reloaded for lack of memory in 8 minutes |
 | Version 16 | Worse than 15: slow, with ghosts in the picture. Its new pace made up to three generated frames in a row for a GPU that was already late, and an option with a confusing name made the GPU enlarge the picture again. Both are gone in version 17 |
 | Version 17 | Did not open: its APK carried a program that needed a function the APK did not have. Fixed in 18, and the build now checks for it |
-| Version 18 | Tested on a computer only so far |
+| Version 18 | Worse than 15: 52 to 55 on the screen, and glitches in the picture. It carried the memory work of our Dark Souls 3 build in Bonfire and drawing steps in one piece. Neither helped: the GPU needs about 35 ms for a frame here, and 30 FPS leave it 33 |
+| Version 19 | Version 15's engine again, the very same files; not played yet |
 
 ### The settings we use
 
@@ -83,7 +82,7 @@ A new installation starts with them, except for frame generation:
 - **Keep the game out of Samsung's Gaming Hub.** On this phone the game ran slower and much hotter with it.
 - **Play off the charger.** Charging heats the battery on top of the game.
 - **Close floating videos.** They take memory and power while you play.
-- **Try the 24 FPS limit** with frame generation at 2×.
+- **Try the 24 FPS limit** with frame generation at 2× when the counter keeps jumping between 50 and 60: the screen gets an even 48, and the GPU, which cannot hold 30 once the phone lowers its clock, has room to spare.
 
 ## How to get the game running
 
@@ -122,7 +121,7 @@ If it stops halfway, the app offers **Continue the build** next time. It asks fo
 ## Settings
 
 - **Render resolution** sets the scene's size relative to the output: Quality 67%, Balanced 59%, Performance 50%, Ultra Performance 33%. Smaller is lighter and blurrier.
-- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 18 it bends the scenery, which the 2.5.2 code fixes.
+- **Model detail:** the game's default is the most faithful. "Lowest" draws distant models more simply and gives the GPU less to do; up to version 19 it bends the scenery, which the 2.5.2 code fixes.
 - **Above 1080p** the game uses much more memory: avoid it with 12 GB of RAM or less.
 
 ### Frame generation
@@ -157,7 +156,7 @@ git clone --recursive https://github.com/Thiago86/Great-One.git
 cd Great-One
 bash tools/android/build_bionic_deps.sh      # once: NDK and native libraries
 bash tools/android/build_bionic.sh           # the game process and tools
-bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 19 out/Great-One.apk
+bash tools/android/build_nosso_apk.sh Bloodborne-2.5.2.apk 20 out/Great-One.apk
 ```
 
 It installs beside the original app, with its own settings and saves.
@@ -166,9 +165,10 @@ It installs beside the original app, with its own settings and saves.
 
 | Version | Date | What changed |
 |---|---|---|
+| **19** | Dec 28, 2026 | Back to version 15's engine; the options that made version 16 slow are gone from the menu, and the test options are in Portuguese on a phone in Portuguese |
 | **18** | Dec 28, 2026 | Version 17, and it opens |
 | **17** | Dec 28, 2026 | The pace of the frames is version 15's again, and heat no longer changes the FPS limit; memory work in small steps and the game's code kept in memory, both from our Bonfire build; test options in Portuguese; the log says what each long frame was doing |
-| **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 17 |
+| **16** | Dec 28, 2026 | More generated frames when one of the game's is late; drawing steps in one piece from the start. It made the game slow on the S25 Ultra: use 19 |
 | **15** | Dec 25, 2026 | 60 on the screen when the phone gets hot (20 × 3), drawing steps in one piece, the log shows what else uses energy |
 | **14** | Dec 25, 2026 | Sharpening without copies, no empty passes, a steady 24 FPS when hot, lighter frame generation |
 | **13** | Dec 25, 2026 | A try at a ceiling for the CPU's clock (the S25 Ultra refused); the log shows where the GPU's time goes |
@@ -177,7 +177,7 @@ It installs beside the original app, with its own settings and saves.
 | **9 and 10** | Dec 22, 2026 | Turnip Gen8 V37 inside the app for Adreno 8xx |
 | **1 to 8** | Dec 22, 2026 | Brazilian dub, The Hunter's Dream sign-in, starting settings |
 
-The versions up to 18 are based on 2.5.1 (branches `versao-12` to `versao-18`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
+The versions up to 19 are based on 2.5.1 (branches `versao-12` to `versao-19`). The code in the main branch is already on 2.5.2 and has not been tested on the phone yet; once installed, the app asks you to build the native code once.
 
 ## Credits and license
 
@@ -185,6 +185,6 @@ Based on bbport by deadinside28 — https://github.com/deadinside28/bloodborne_p
 
 Android port this version started from: [Bloodborne-Android](https://github.com/ducvd89/Bloodborne-Android) by ducvd89.
 
-We also use [shadPS4](https://github.com/shadps4-emu/shadPS4), [ARM_bloodborne_pc](https://github.com/MaSieS4Fun/ARM_bloodborne_pc), [FEX-Emu](https://github.com/FEX-Emu/FEX), [fexdroid](https://github.com/cobrabm12/fexdroid), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [mesa-unified](https://github.com/whitebelyash/mesa-unified), [StevenMXZ's Turnip drivers](https://github.com/StevenMXZ/Adreno-Tools-Drivers), [panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android), [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) (Qualcomm), [FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), [Bloodframe](https://github.com/ducvd89/bloodframe), [Bonfire](https://github.com/dfdx047/bonfire) and [ds3-recomp](https://github.com/Lazaer-YZY/ds3-recomp) (the base of our Dark Souls 3 build), [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) by PancakeTAS and [GameNative's fork](https://github.com/Ragnarok93/lsfg-vk-android), MAKO FG by Eugenio Segala ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only), [GoldHEN cheats](https://github.com/GoldHEN/GoldHEN_Cheat_Repository), [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) by MikeTat1988, [BBSC](https://github.com/CLSAMG22/BBSC) and [droogie/bbhost](https://github.com/droogie/bbhost). The online servers belong to [Seamless Hunt](https://seamlesshunt.com) and [The Hunter's Dream](https://thehuntersdream.com), who are not affiliated with this app.
+We also use [shadPS4](https://github.com/shadps4-emu/shadPS4), [ARM_bloodborne_pc](https://github.com/MaSieS4Fun/ARM_bloodborne_pc), [FEX-Emu](https://github.com/FEX-Emu/FEX), [fexdroid](https://github.com/cobrabm12/fexdroid), [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [mesa-unified](https://github.com/whitebelyash/mesa-unified), [StevenMXZ's Turnip drivers](https://github.com/StevenMXZ/Adreno-Tools-Drivers), [panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android), [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) (Qualcomm), [FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), [Bloodframe](https://github.com/ducvd89/bloodframe), [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) by PancakeTAS and [GameNative's fork](https://github.com/Ragnarok93/lsfg-vk-android), MAKO FG by Eugenio Segala ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only), [GoldHEN cheats](https://github.com/GoldHEN/GoldHEN_Cheat_Repository), [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) by MikeTat1988, [BBSC](https://github.com/CLSAMG22/BBSC) and [droogie/bbhost](https://github.com/droogie/bbhost). The online servers belong to [Seamless Hunt](https://seamlesshunt.com) and [The Hunter's Dream](https://thehuntersdream.com), who are not affiliated with this app.
 
 Licensed under [GPL-3.0-or-later](LICENSE), with bbport's [additional terms](ADDITIONAL_TERMS.md) (see [NOTICE](NOTICE)); third-party notices in [THIRD_PARTY_LICENSES.txt](tools/android/frontend/THIRD_PARTY_LICENSES.txt). Not affiliated with Sony Interactive Entertainment, FromSoftware, Samsung, Qualcomm, Valve or the developers of Lossless Scaling.

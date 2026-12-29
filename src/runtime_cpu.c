@@ -40,7 +40,6 @@ void guest_cpu_invalidate(uintptr_t address, size_t size) { (void)address; (void
 int guest_cpu_hook(uintptr_t address, size_t size, GuestHook hook) { (void)address; (void)size; (void)hook; return 0; }
 int guest_cpu_hook_slot(uintptr_t address, size_t size, GuestHookEx hook, void *context) { (void)address; (void)size; (void)hook; (void)context; return 0; }
 int guest_cpu_has_hook_slot(uintptr_t address) { (void)address; return 0; }
-int guest_cpu_watch(GuestWatch *watch) { (void)watch; return 0; }
 void guest_cpu_hook_slot_clear(uintptr_t address) { (void)address; }
 uint64_t guest_cpu_tsc(void) { return __rdtsc(); }
 #ifndef _WIN32

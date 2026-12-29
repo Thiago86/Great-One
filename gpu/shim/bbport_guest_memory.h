@@ -105,10 +105,6 @@ const char* UmaFallbackReason();
 /// Asks the runtime to share every granule overlapping direct memory [phys, phys + size): true when
 /// all of them are shared afterwards. Allocates granules (AllocGranule) on the calling thread.
 bool UmaPromote(std::uint64_t phys, std::uint64_t size);
-/// Great-One: up to `count` granules' memory made ahead for later promotions (one helper thread calls it), and the CPU
-/// pages of [phys, phys + size) read into RAM (runtime_memory_prefault): what a promotion otherwise waits for.
-void UmaPrepareSpares(std::size_t count);
-void UmaPrefault(std::uint64_t phys, std::uint64_t size);
 /// The runtime's own counters (runtime_memory_uma_stats), same layout as RuntimeUmaStats there.
 struct UmaRuntimeStats {
     std::uint64_t granule_bytes, shared_granules, shared_bytes, promotions, promotion_failures,

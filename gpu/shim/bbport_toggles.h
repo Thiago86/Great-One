@@ -190,11 +190,6 @@ inline std::atomic<std::uint64_t> sync_recording_ns{0}, host_copies_wait_ns{0}, 
 /// Wall time the frame preparation waited for the GPU to finish an earlier frame (BB_FRAMES_AHEAD):
 /// how GPU-bound the frames are (BB_FRAME_LOG).
 inline std::atomic<std::uint64_t> present_wait_ns{0};
-/// Great-One: what a frame did that can make it long, always kept (rare events), for the log's hitch line (bbport_hitch.h):
-/// granules the binding thread shared with the GPU and the time that took it, granules put off to a later frame
-/// (BufferCache::UmaPutOff), and the ranges and 16 KiB blocks of the arena's sparse binds.
-inline std::atomic<std::uint64_t> granules_shared{0}, granule_share_ns{0}, granules_put_off{0}, bind_ranges{0},
-    bind_blocks{0};
 /// Frames shown (Presenter::PrepareFrame), and bytes the background pre-upload put into the arena.
 inline std::atomic<std::uint32_t> frame_number{0};
 inline std::atomic<std::uint64_t> preupload_bytes{0};

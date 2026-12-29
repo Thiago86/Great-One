@@ -10,8 +10,6 @@
 #include <cstdlib>
 #include <magic_enum/magic_enum.hpp>
 #include "bbport_copy.h"
-#include "bbport_reaper.h"      // Great-One
-#include "bbport_repack_plan.h" // Great-One
 #include "bbport_toggles.h"
 #include "bbport_sections.h"
 #include "bbport_free_check.h"
@@ -785,8 +783,8 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     group_use.assign(u64{1} << (ADDRESS_SPACE_BITS - USE_GROUP_BITS), 0);
     group_demoted.assign(group_use.size(), 0);
     group_tick.assign(group_use.size(), 0);
-    if (CopyQueueEnabled() && !non_sparse_arenas) { // (CopyQueueActive: only with sparse arenas)
-        copy_fifo_seq.Make(u64{1} << (ADDRESS_SPACE_BITS - block_shift)); // Great-One: only what is written takes memory
+    if (CopyQueueEnabled()) {
+        copy_fifo_seq.assign(u64{1} << (ADDRESS_SPACE_BITS - block_shift), 0);
     }
     layer_group_use.assign(group_use.size(), 0);
     if (non_sparse_arenas) {
@@ -869,12 +867,6 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     // go back to the memfd (UmaDemoterLoop). UMA is decided by now (the probes ran above).
     // The runtime gets the granule allocator after this (BbGuestMemory::Install): the table is sized
     // for the largest direct memory the runtime takes (BB_DMEM_MB, 16 GiB).
-    if (UmaActive() && UmaPromoteBudgetNs() != 0) { // Great-One
-        std::printf("UMA: a new area's granules are shared over several frames (BB_UMA_PROMOTE_MS=%llu a frame; 0: all "
-                    "at once), prepared on a thread of their own\n",
-                    (unsigned long long)(UmaPromoteBudgetNs() / 1000000));
-        uma_preparer = std::jthread([this](std::stop_token stop) { UmaPreparerLoop(stop); });
-    }
     if (UmaActive() && UmaDemoteEnabled()) {
         uma_granule_total = static_cast<std::size_t>((u64{16} << 30) / BbGuestMemory::UmaGranuleBytes());
         uma_demoted_second = std::make_unique<std::atomic<u32>[]>(uma_granule_total);
@@ -914,27 +906,7 @@ void BufferCache::EnsureBdaTablePages(u64 offset, u64 size) {
     }
 }
 
-BufferCache::ZeroTable::~ZeroTable() {
-    if (data) {
-        munmap(data, count * sizeof(u32));
-    }
-}
-
-void BufferCache::ZeroTable::Make(u64 entries) {
-    ASSERT(!data && entries != 0);
-    void* const memory = mmap(nullptr, entries * sizeof(u32), PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    ASSERT_MSG(memory != MAP_FAILED, "No address space for a table of {} MiB", (entries * sizeof(u32)) >> 20);
-    madvise(memory, entries * sizeof(u32), MADV_NOHUGEPAGE); // a few blocks here and there: not 2 MiB for each
-    data = static_cast<u32*>(memory);
-    count = entries;
-}
-
 BufferCache::~BufferCache() {
-    if (uma_preparer.joinable()) { // Great-One
-        uma_preparer.request_stop();
-        uma_preparer.join();
-    }
     // bbport BB_UMA: the demoter uses the scheduler and the granule table: stopped first.
     if (uma_demoter.joinable()) {
         uma_demoter.request_stop();
@@ -956,7 +928,7 @@ BufferCache::~BufferCache() {
     }
     if (evicted_memory) {
         instance.GetDevice().freeMemory(evicted_memory);
-        BbStats::device_free_bytes.fetch_add(std::max<u64>(EvictedBytes, block_size), std::memory_order_relaxed);
+        BbStats::device_free_bytes.fetch_add(block_size, std::memory_order_relaxed);
     }
 }
 
@@ -1802,23 +1774,6 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const auto* last_arena = address_space[last_page];
     if (first_arena == last_arena) {
         if (!first_arena) {
-            // Great-One: the game's memory (from 64 GiB on, 4.9 GiB of it) lies across two pages. An arena for each was
-            // merged into a new one when a buffer first crossed the border, in play ("Migrating arena" in every long log):
-            // every range bound again at once, 220 ms in Dark Souls 3. Both pages get one arena from the start, where the
-            // driver takes it and neither has one yet.
-            constexpr u64 GameMemory = 64_GB;
-            const u64 pair = first_page & ~u64{1};
-            if (!non_sparse_arenas && last_page == first_page && (pair << arena_page_bits) >= GameMemory && pair + 1 < address_space.size() &&
-                (u64{2} << arena_page_bits) <= max_arena_bytes && !address_space[pair] && !address_space[pair + 1]) {
-                const auto* both = &arenas.emplace_back(instance, pair << arena_page_bits, u64{2} << arena_page_bits,
-                                                        MemoryType::Sparse);
-                address_space[pair] = both;
-                address_space[pair + 1] = both;
-                std::printf("Buffer cache: one arena of %llu MiB from %#llx on\n",
-                            (unsigned long long)((u64{2} << arena_page_bits) >> 20),
-                            (unsigned long long)(pair << arena_page_bits));
-                return both;
-            }
             const u64 base_block = Common::AlignDownPow2<u64>(first_block, blocks_per_arena_page);
             const u64 num_pages = last_page - first_page + 1;
             const auto* new_arena =
@@ -2021,20 +1976,8 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
         IntervalList rest_ranges;
         for (const auto& range : bind_ranges) {
             u64 block = range.start;
-            // Great-One: taken together and handed out in address order: the slots a run of blocks left are one bind again.
-            // Handed out as they came (the last one freed first), every 16 KiB of a buffer uploaded again was a bind of
-            // its own, and the GPU driver maps and flushes them one by one while the next submission waits.
-            boost::container::small_vector<std::pair<vk::DeviceMemory, u64>, 64> slots;
-            while (slots.size() < range.end - range.start && free_slot_count != 0) {
-                slots.push_back(AllocateResidency(block_size));
-            }
-            std::ranges::sort(slots, [](const auto& a, const auto& b) {
-                const auto key = [](const auto& slot) {
-                    return std::pair{std::bit_cast<u64>(static_cast<VkDeviceMemory>(slot.first)), slot.second};
-                };
-                return key(a) < key(b);
-            });
-            for (const auto& [memory, memory_offset] : slots) {
+            for (; block < range.end && free_slot_count != 0; ++block) {
+                const auto [memory, memory_offset] = AllocateResidency(block_size);
                 auto* last = binds.empty() ? nullptr : &binds.back();
                 if (last && last->end == block && last->memory == memory &&
                     last->offset + ((block - last->start) << block_shift) == memory_offset) {
@@ -2043,7 +1986,6 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
                     binds.push_back({block, block + 1, memory, memory_offset});
                 }
                 --vram_blocks;
-                ++block;
             }
             if (block < range.end) {
                 rest_ranges.Add({block, range.end});
@@ -2240,7 +2182,6 @@ std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
             // so their memory was still taken. Wait for the submitted work (not the one being
             // recorded), run those deletions, try again before giving up.
             scheduler.ReclaimFinished();
-            BbReaper::Drain(); // Great-One: ... and those are done on the reaper's thread
             memory = allocate(size);
             if (!memory) {
                 memory = other_types();
@@ -2257,7 +2198,6 @@ std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
         residency_size = size;
         residency_used = 0;
         residency_chunks[static_cast<VkDeviceMemory>(residency_memory)] = {size, 0, 0, 0};
-        repack_pause_second = BbStats::coarse_second.load(std::memory_order_relaxed); // Great-One
     }
     const u64 offset = residency_used;
     residency_used += bytes;
@@ -2394,14 +2334,13 @@ void BufferCache::ReleaseResidencySlot(vk::DeviceMemory memory, u64 offset) {
 
 vk::DeviceMemory BufferCache::SpareBindMemory() {
     if (!evicted_memory) {
-        const u64 size = std::max<u64>(EvictedBytes, block_size);
         auto spare = instance.GetDevice().allocateMemory(
-            {.allocationSize = size, .memoryTypeIndex = arena_memory_type_index});
+            {.allocationSize = block_size, .memoryTypeIndex = arena_memory_type_index});
         if (spare.result != vk::Result::eSuccess) {
             return {};
         }
         evicted_memory = spare.value;
-        BbStats::device_alloc_bytes.fetch_add(size, std::memory_order_relaxed);
+        BbStats::device_alloc_bytes.fetch_add(block_size, std::memory_order_relaxed);
     }
     return evicted_memory;
 }
@@ -2435,18 +2374,8 @@ bool BufferCache::EvictVramBlock(u64 block, bool idle) {
     }
     for (const auto& arena : arenas) {
         if (arena.cpu_addr <= address && address - arena.cpu_addr < arena.size_bytes) {
-            auto& binds = BindsForArena(&arena)->binds;
-            const u64 resource_offset = address - arena.cpu_addr;
-            // Great-One: the block after the last one evicted: the same bind, longer (the spare memory has the room). The GPU
-            // driver takes about as long for a range of one block as for a long one.
-            if (bind_memory && !binds.empty() && binds.back().memory == bind_memory &&
-                binds.back().resourceOffset + binds.back().size == resource_offset &&
-                binds.back().size + block_size <= EvictedBytes) {
-                binds.back().size += block_size;
-                continue;
-            }
-            binds.emplace_back(vk::SparseMemoryBind{
-                .resourceOffset = resource_offset,
+            BindsForArena(&arena)->binds.emplace_back(vk::SparseMemoryBind{
+                .resourceOffset = address - arena.cpu_addr,
                 .size = block_size,
                 .memory = bind_memory,
                 .memoryOffset = 0,
@@ -2607,16 +2536,7 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
     if (copy_budget_blocks == 0) {
         return;
     }
-    u64 wanted = std::min<u64>(copy_budget_blocks, (bytes - low + block_size - 1) >> block_shift);
-    // Great-One: not all in one submission (BB_VRAM_RETURN_STEP_MB, 16; 0: no limit) unless the copies are far over the cap:
-    // the rebinds wait for the GPU and the next submission waits for them.
-    static const u64 step_bytes = [] {
-        const char* env = std::getenv("BB_VRAM_RETURN_STEP_MB");
-        return (env && *env ? std::strtoull(env, nullptr, 10) : 16) << 20;
-    }();
-    if (step_bytes != 0 && bytes <= cap + cap / 2) {
-        wanted = std::min<u64>(wanted, std::max<u64>(step_bytes >> block_shift, 1));
-    }
+    const u64 wanted = std::min<u64>(copy_budget_blocks, (bytes - low + block_size - 1) >> block_shift);
     std::vector<u64> take;
     std::vector<CopyEntry> second_chance;
     const size_t limit = std::min<size_t>(copy_fifo.size(), 8192);
@@ -2699,9 +2619,8 @@ void BufferCache::CompactResidency(u32 now) {
     // read". A Poco F7 Pro lost the device when an indirect dispatch read its arguments from a
     // copy returned that way (the spare memory: 1043118191x1064429451x1046607728 groups). None in
     // a submission that recorded a pointer access either (ReturnQueuedCopies).
-    // Great-One: not beside the repack, which moves a chunk's copies instead of returning them (they were uploaded again).
     if (free_slot_count * block_size < 128_MB || now - last_evacuation < 10 ||
-        dma_tick == scheduler.CurrentTick() || (RepackEnabled() && !repack_off)) {
+        dma_tick == scheduler.CurrentTick()) {
         return;
     }
     struct Count {
@@ -2864,16 +2783,11 @@ void BufferCache::FreeEmptyResidencyChunks(u32 now) {
     // the next one; that one done, they are. (Waiting for no pending binds at all as well kept
     // every chunk: in copy mode nearly every submission binds something. Without
     // BB_VRAM_COPY_QUEUE it still waits for them, as in 0.9.4.)
-    // Great-One: one or two empty chunks stay for 20 s: copies come back in seconds, and a chunk cost its freeing and its making.
-    u32 empty_chunks = 0;
-    for (const auto& [memory, chunk] : residency_chunks) {
-        empty_chunks += chunk.used == 0 && memory != static_cast<VkDeviceMemory>(residency_memory);
-    }
     for (auto it = residency_chunks.begin(); it != residency_chunks.end();) {
         const ResidencyChunk& chunk = it->second;
         const VkDeviceMemory memory = it->first;
         if (chunk.used != 0 || memory == static_cast<VkDeviceMemory>(residency_memory) ||
-            now - chunk.empty_second < (empty_chunks > 2 ? 5u : 20u) ||
+            now - chunk.empty_second < 5 ||
             (!CopyQueueActive() && !pending_binds.empty()) ||
             !scheduler.GetWorkSemaphore()->IsFree(chunk.empty_tick + 1)) {
             ++it;
@@ -2882,27 +2796,19 @@ void BufferCache::FreeEmptyResidencyChunks(u32 now) {
         free_slot_count -= chunk.free_offsets.size();
         // bbport arena repack: its transfer buffer over the chunk goes first (its copies are done:
         // they went before the submission that emptied the chunk).
-        vk::Buffer helper_buffer{};
         if (const auto helper = repack_helpers.find(memory); helper != repack_helpers.end()) {
-            helper_buffer = helper->second;
+            instance.GetDevice().destroyBuffer(helper->second);
             repack_helpers.erase(helper);
         }
         if (repack_source == memory) {
             repack_source = VK_NULL_HANDLE;
         }
         BbStats::residency_chunks_freed.fetch_add(1, std::memory_order_relaxed);
-        // Great-One: on the reaper's thread: 64 MiB took this one, which draws, 35 to 40 ms.
-        BbReaper::Push(chunk.size, [device = instance.GetDevice(), memory, helper_buffer] {
-            if (helper_buffer) {
-                device.destroyBuffer(helper_buffer);
-            }
-            device.freeMemory(vk::DeviceMemory{memory});
-        });
+        instance.GetDevice().freeMemory(vk::DeviceMemory{memory});
         BbStats::residency_alloc_bytes.fetch_sub(chunk.size, std::memory_order_relaxed);
         BbStats::device_free_bytes.fetch_add(chunk.size, std::memory_order_relaxed);
         BbStats::vram_chunks_freed_bytes.fetch_add(chunk.size, std::memory_order_relaxed);
         it = residency_chunks.erase(it);
-        --empty_chunks;
         NoteResidencyUnused();
     }
 }
@@ -2919,6 +2825,34 @@ bool BufferCache::RepackEnabled() {
         return enabled;
     }();
     return on;
+}
+
+std::optional<std::pair<vk::DeviceMemory, u64>> BufferCache::RepackSlot(VkDeviceMemory source) {
+    // The fullest chunk with a free slot (not the one being emptied), then the current chunk's tail.
+    auto best = residency_chunks.end();
+    for (auto it = residency_chunks.begin(); it != residency_chunks.end(); ++it) {
+        if (it->first != source && !it->second.free_offsets.empty() &&
+            (best == residency_chunks.end() || it->second.used > best->second.used)) {
+            best = it;
+        }
+    }
+    if (best != residency_chunks.end()) {
+        const u64 offset = best->second.free_offsets.back();
+        best->second.free_offsets.pop_back();
+        best->second.used += block_size;
+        --free_slot_count;
+        NoteResidencyUnused();
+        return std::pair<vk::DeviceMemory, u64>{vk::DeviceMemory{best->first}, offset};
+    }
+    const auto current = static_cast<VkDeviceMemory>(residency_memory);
+    if (current && current != source && residency_used + block_size <= residency_size) {
+        const u64 offset = residency_used;
+        residency_used += block_size;
+        residency_chunks[current].used += block_size;
+        NoteResidencyUnused();
+        return std::pair<vk::DeviceMemory, u64>{residency_memory, offset};
+    }
+    return std::nullopt;
 }
 
 vk::Buffer BufferCache::RepackHelper(VkDeviceMemory memory) {
@@ -2953,20 +2887,11 @@ vk::Buffer BufferCache::RepackHelper(VkDeviceMemory memory) {
 }
 
 void BufferCache::RepackResidency(u32 now) {
-    if (repack_off || non_sparse_arenas || GuestInPlace() || LayerActive() || !RepackEnabled()) {
+    if (repack_off || non_sparse_arenas || GuestInPlace() || LayerActive() || now == repack_second ||
+        !RepackEnabled()) {
         return;
     }
-    // Great-One: looked at once a submission, and at most RepackStepsPerSecond times a second.
-    const u64 tick = scheduler.CurrentTick();
-    if (tick == repack_tick) {
-        return;
-    }
-    repack_tick = tick;
-    const auto clock = std::chrono::steady_clock::now();
-    if (clock < repack_next) {
-        return;
-    }
-    repack_next = clock + std::chrono::milliseconds(1000 / RepackStepsPerSecond);
+    repack_second = now;
     const auto device = instance.GetDevice();
     if (!repack_moves.empty()) {
         return; // the last batch has not gone out yet
@@ -2977,52 +2902,35 @@ void BufferCache::RepackResidency(u32 now) {
             return; // its copies are still running: one batch at a time
         }
     }
-    static const bool threshold_set = [] {
+    static const u64 threshold = [] {
         const char* env = std::getenv("BB_ARENA_REPACK_MB");
-        return env && *env;
+        return (env && *env ? std::strtoull(env, nullptr, 10) : 128) << 20;
     }();
-    static const u64 threshold =
-        (threshold_set ? std::strtoull(std::getenv("BB_ARENA_REPACK_MB"), nullptr, 10) : 128) << 20;
     static const u64 rate = [] {
         const char* env = std::getenv("BB_ARENA_REPACK_MBPS");
         return (env && *env ? std::strtoull(env, nullptr, 10) : 32) << 20;
     }();
-    // Great-One: an empty chunk is on its way back to the driver already: its slots are neither free space nor a place to move to.
-    const auto current = static_cast<VkDeviceMemory>(residency_memory);
-    const auto leaving = [&](VkDeviceMemory memory, const ResidencyChunk& chunk) {
-        return chunk.used == 0 && memory != current;
-    };
-    u64 allocated = 0, free_blocks = 0;
+    u64 allocated = 0;
     for (const auto& [memory, chunk] : residency_chunks) {
-        if (!leaving(memory, chunk)) {
-            allocated += chunk.size;
-            free_blocks += chunk.free_offsets.size();
-        }
+        allocated += chunk.size;
     }
-    // Great-One: the quarter only without a threshold of its own: the copies are returned a few at a time now, and a quarter was
-    // free most of the time: chunk after chunk was emptied (2 GiB moved in 13 minutes). A chunk once begun is finished
-    // unless the free slots have halved since.
-    const u64 free_bytes = free_blocks * block_size;
-    const bool excess = free_bytes >= threshold || (!threshold_set && free_bytes * 4 > allocated);
-    if (free_bytes == 0 || (!excess && (repack_source == VK_NULL_HANDLE || free_bytes < threshold / 2))) {
+    const u64 free_bytes = free_slot_count * block_size;
+    if (free_bytes == 0 || (free_bytes < threshold && free_bytes * 4 <= allocated)) {
         repack_source = VK_NULL_HANDLE;
         return;
     }
     // The source: the emptiest chunk (not the current one, nor one filled in the last 10 s) whose
     // copies the free slots of the others (and the current chunk's tail) can take; kept until empty.
+    const auto current = static_cast<VkDeviceMemory>(residency_memory);
     const u64 tail_blocks = current && residency_size > residency_used
                                 ? (residency_size - residency_used) >> block_shift
                                 : 0;
     const auto fits_elsewhere = [&](const ResidencyChunk& chunk) {
-        return (chunk.used >> block_shift) <= free_blocks - chunk.free_offsets.size() + tail_blocks;
+        return (chunk.used >> block_shift) <= free_slot_count - chunk.free_offsets.size() + tail_blocks;
     };
     auto source = residency_chunks.find(repack_source);
     if (source == residency_chunks.end() || source->first == current || source->second.used == 0 ||
         !fits_elsewhere(source->second)) {
-        repack_source = VK_NULL_HANDLE;
-        if (now - repack_pause_second < 10) {
-            return;
-        }
         source = residency_chunks.end();
         for (auto it = residency_chunks.begin(); it != residency_chunks.end(); ++it) {
             if (it->first == current || it->second.used == 0 || now - it->second.filled_second < 10 ||
@@ -3034,47 +2942,28 @@ void BufferCache::RepackResidency(u32 now) {
             }
         }
         if (source == residency_chunks.end()) {
+            repack_source = VK_NULL_HANDLE;
             return;
         }
         repack_source = source->first;
-        repack_live.clear();
-        repack_live_at = 0;
     }
-    // Its copies: listed when it is chosen, and again once the list is through (copies that found no slot, or came since).
-    const bool listed = repack_live_at >= repack_live.size();
-    if (listed) {
-        repack_live.clear();
-        repack_live_at = 0;
-        for (const auto& range : resident_ranges) {
-            if (static_cast<VkDeviceMemory>(range.memory) != repack_source) {
-                continue;
-            }
-            for (u64 block = range.start; block < range.end; ++block) {
-                repack_live.push_back(block);
-            }
-        }
-    }
-    const u64 budget = std::max<u64>((rate / RepackStepsPerSecond) >> block_shift, 1);
-    std::vector<u64> blocks;      // of the arena
-    std::vector<u64> old_offsets; // in the source, bytes
-    for (; repack_live_at < repack_live.size() && blocks.size() < budget; ++repack_live_at) {
-        const u64 block = repack_live[repack_live_at];
-        const auto at = resident_ranges.Find(block);
-        if (at == resident_ranges.end() || static_cast<VkDeviceMemory>(at->memory) != repack_source) {
-            continue; // returned since
-        }
-        const Buffer* arena = address_space[block >> blocks_per_arena_page_shift];
-        if (!arena || !arena->IsInBounds(block << block_shift, block_size)) {
+    // Its copies, at most the second's budget.
+    const u64 budget = std::max<u64>(rate >> block_shift, 1);
+    std::vector<std::pair<u64, u64>> live; // block, byte offset in the source
+    for (const auto& range : resident_ranges) {
+        if (static_cast<VkDeviceMemory>(range.memory) != repack_source) {
             continue;
         }
-        blocks.push_back(block);
-        old_offsets.push_back((at->offset + (block - at->start)) << block_shift);
-    }
-    if (blocks.empty()) {
-        if (listed) {
-            source->second.filled_second = now; // bytes no copy holds: not looked at for a while
-            repack_source = VK_NULL_HANDLE;
+        for (u64 block = range.start; block < range.end && live.size() < budget; ++block) {
+            live.emplace_back(block, (range.offset + (block - range.start)) << block_shift);
         }
+        if (live.size() >= budget) {
+            break;
+        }
+    }
+    if (live.empty()) {
+        source->second.filled_second = now; // bytes no copy holds: not looked at for a while
+        repack_source = VK_NULL_HANDLE;
         return;
     }
     if (!repack_pool) {
@@ -3111,104 +3000,57 @@ void BufferCache::RepackResidency(u32 now) {
         }
         repack_pool = pool;
         repack_semaphore = sema;
-        std::printf("Guest memory: arena repack on: over %llu MiB%s of free VRAM copy slots, "
-                    "the emptiest chunk's copies move into fuller chunks, %llu MiB a second at most, in %llu steps "
+        std::printf("Guest memory: arena repack on: over %llu MiB (or a quarter) of free VRAM copy slots, "
+                    "the emptiest chunk's copies move into fuller chunks, %llu MiB a second at most "
                     "(BB_ARENA_REPACK_MB, BB_ARENA_REPACK_MBPS)\n",
-                    (unsigned long long)(threshold >> 20), threshold_set ? "" : " (or a quarter)",
-                    (unsigned long long)(rate >> 20), (unsigned long long)RepackStepsPerSecond);
+                    (unsigned long long)(threshold >> 20), (unsigned long long)(rate >> 20));
         std::fflush(stdout);
     }
     // Each copy moves: its new slot, a GPU copy of its bytes before the next submission (still at the
     // old slot then), then its arena place bound to the new slot (SubmitPendingArenaBinds: the binds
     // wait for the copies). Work recorded in this submission already runs after the binds: it reads
     // and writes the new slot, which holds the bytes of everything submitted before.
-    // Great-One: a run of blocks to a run of slots: one copy, one bind and one range, not one for each 16 KiB.
-    u64 moved = 0, binds = 0;
-    const auto move_into = [&](VkDeviceMemory memory, std::vector<u64>& slots) {
-        const vk::Buffer helper = RepackHelper(memory);
+    u64 moved = 0;
+    for (const auto& [block, old_offset] : live) {
+        const VAddr address = block << block_shift;
+        const Buffer* arena = address_space[block >> blocks_per_arena_page_shift];
+        if (!arena || !arena->IsInBounds(address, block_size)) {
+            continue;
+        }
+        const auto slot = RepackSlot(repack_source);
+        if (!slot) {
+            break;
+        }
+        const vk::Buffer helper = RepackHelper(static_cast<VkDeviceMemory>(slot->first));
         if (!helper) {
+            ReleaseResidencySlot(slot->first, slot->second);
             repack_off = true;
             std::printf("Guest memory: arena repack off: the driver refused a transfer buffer over a "
                         "residency chunk\n");
-            return u64{0};
-        }
-        const auto runs = BbRepack::Plan(blocks, slots, block_size, RepackBinds - binds);
-        u64 placed = 0;
-        for (const auto& run : runs) {
-            for (u64 at = 0; at < run.count;) {
-                const u64 block = run.block + at;
-                const VAddr address = block << block_shift;
-                const Buffer* arena = address_space[block >> blocks_per_arena_page_shift];
-                const u64 count = std::min<u64>(run.count - at, (arena->cpu_addr + arena->size_bytes - address) >> block_shift);
-                const u64 slot = run.slot + (at << block_shift), bytes = count << block_shift;
-                repack_moves.push_back({arena->Handle(), arena->Offset(address), helper, slot, bytes});
-                resident_ranges.Subtract(block, block + count);
-                Backing backing;
-                backing.start = block;
-                backing.end = block + count;
-                backing.memory = vk::DeviceMemory{memory};
-                backing.offset = slot >> block_shift;
-                resident_ranges.Add(backing);
-                for (const auto& covering : arenas) {
-                    const VAddr from = std::max<VAddr>(covering.cpu_addr, address);
-                    const VAddr to = std::min<VAddr>(covering.cpu_addr + covering.size_bytes, address + bytes);
-                    if (from < to) {
-                        BindsForArena(&covering)->binds.emplace_back(vk::SparseMemoryBind{
-                            .resourceOffset = from - covering.cpu_addr,
-                            .size = to - from,
-                            .memory = vk::DeviceMemory{memory},
-                            .memoryOffset = slot + (from - address),
-                        });
-                    }
-                }
-                at += count;
-            }
-            for (u64 i = run.first; i < run.first + run.count; ++i) {
-                ReleaseResidencySlot(vk::DeviceMemory{repack_source}, old_offsets[i]);
-                blocks[i] = ~u64{0}; // placed
-            }
-            placed += run.count;
-        }
-        binds += runs.size();
-        if (placed != 0) {
-            ResidencyChunk& chunk = residency_chunks[memory];
-            chunk.used += placed << block_shift;
-            chunk.filled_second = now;
-            moved += placed;
-            std::size_t left = 0;
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                if (blocks[i] != ~u64{0}) {
-                    blocks[left] = blocks[i];
-                    old_offsets[left++] = old_offsets[i];
-                }
-            }
-            blocks.resize(left);
-            old_offsets.resize(left);
-        }
-        return placed;
-    };
-    // The fullest chunks with a free slot first, then the current chunk's tail.
-    std::vector<std::pair<u64, VkDeviceMemory>> into;
-    for (const auto& [memory, chunk] : residency_chunks) {
-        if (memory != repack_source && !chunk.free_offsets.empty() && !leaving(memory, chunk)) {
-            into.emplace_back(chunk.used, memory);
-        }
-    }
-    std::sort(into.begin(), into.end(), std::greater<>{});
-    for (const auto& [used, memory] : into) {
-        if (blocks.empty() || binds >= RepackBinds || repack_off) {
             break;
         }
-        free_slot_count -= move_into(memory, residency_chunks[memory].free_offsets);
-    }
-    if (!blocks.empty() && binds < RepackBinds && !repack_off && tail_blocks != 0) {
-        std::vector<u64> tail(std::min<u64>(tail_blocks, blocks.size()));
-        for (std::size_t i = 0; i < tail.size(); ++i) {
-            tail[i] = residency_used + (i << block_shift);
+        repack_moves.push_back({arena->Handle(), arena->Offset(address), helper, slot->second});
+        resident_ranges.Subtract(block, block + 1);
+        Backing backing;
+        backing.start = block;
+        backing.end = block + 1;
+        backing.memory = slot->first;
+        backing.offset = slot->second >> block_shift;
+        resident_ranges.Add(backing);
+        for (const auto& covering : arenas) {
+            if (covering.cpu_addr <= address && address - covering.cpu_addr < covering.size_bytes) {
+                BindsForArena(&covering)->binds.emplace_back(vk::SparseMemoryBind{
+                    .resourceOffset = address - covering.cpu_addr,
+                    .size = block_size,
+                    .memory = slot->first,
+                    .memoryOffset = slot->second,
+                });
+            }
         }
-        residency_used += move_into(current, tail) << block_shift; // one hole: handed out from its start on
+        ReleaseResidencySlot(vk::DeviceMemory{repack_source}, old_offset);
+        residency_chunks[static_cast<VkDeviceMemory>(slot->first)].filled_second = now;
+        ++moved;
     }
-    NoteResidencyUnused();
     if (moved == 0) {
         return;
     }
@@ -3219,7 +3061,6 @@ void BufferCache::RepackResidency(u32 now) {
         it != residency_chunks.end() && it->second.used == 0) {
         const u64 emptied = BbStats::arena_repack_emptied.fetch_add(1) + 1;
         repack_source = VK_NULL_HANDLE;
-        repack_pause_second = now; // Great-One
         if ((emptied & (emptied - 1)) == 0 || emptied % 16 == 0) {
             std::printf("Guest memory: arena repack emptied a VRAM chunk (%llu emptied, %llu MiB of "
                         "copies moved so far, %llu chunks)\n",
@@ -3259,7 +3100,7 @@ void BufferCache::SubmitRepackCopies(const std::vector<RepackMove>& moves, u64 v
         std::size_t j = i;
         for (; j < moves.size() && moves[j].arena == moves[i].arena && moves[j].helper == moves[i].helper;
              ++j) {
-            regions.push_back({moves[j].arena_offset, moves[j].helper_offset, moves[j].size});
+            regions.push_back({moves[j].arena_offset, moves[j].helper_offset, block_size});
         }
         cmd.copyBuffer(moves[i].arena, moves[i].helper, regions);
         i = j;
@@ -3541,17 +3382,9 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
                 return std::nullopt;
             }
         }
-        // Great-One: not many of them in one frame: copies until its turn.
-        if (UmaPutOff(granule_index)) {
-            counters.refused_backoff.fetch_add(1, std::memory_order_relaxed);
-            by_class(6);
-            return std::nullopt;
-        }
         counters.promote_requests.fetch_add(1, std::memory_order_relaxed);
-        const auto promote_start = std::chrono::steady_clock::now();
-        const bool promoted = BbGuestMemory::UmaPromote(first, granule);
-        UmaNotePromotion(std::chrono::steady_clock::now() - promote_start);
-        if (!promoted || (chunk = BbGuestMemory::Find(phys)) == nullptr) {
+        if (!BbGuestMemory::UmaPromote(first, granule) ||
+            (chunk = BbGuestMemory::Find(phys)) == nullptr) {
             counters.promote_failures.fetch_add(1, std::memory_order_relaxed);
             by_class(6);
             uma_failed_granules[first / granule] = now;
@@ -3735,87 +3568,6 @@ u32 BufferCache::UmaDemoteDynamicPercent() {
 u32 BufferCache::UmaRepromoteSeconds() {
     static const u32 seconds = EnvSeconds("BB_UMA_REPROMOTE_S", 30, 3600);
     return seconds;
-}
-
-u64 BufferCache::UmaPromoteBudgetNs() {
-    static const u64 budget = u64{EnvSeconds("BB_UMA_PROMOTE_MS", 4, 1000)} * 1000000; // milliseconds, here
-    return budget;
-}
-
-bool BufferCache::UmaPutOff(u64 granule_index) {
-    constexpr u32 PrepareFrames = 4; // the longest wait for the helper thread
-    constexpr u32 StaleFrames = 30;  // not asked for since: its binding is gone
-    const u64 budget = UmaPromoteBudgetNs();
-    if (budget == 0) {
-        return false;
-    }
-    const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
-    std::scoped_lock lk{uma_promote_mutex};
-    if (frame != uma_promote_frame) {
-        uma_promote_frame = frame;
-        uma_promote_spent_ns = 0;
-    }
-    const auto it = std::ranges::find(uma_waiting, granule_index, &UmaWaiting::granule);
-    if (it == uma_waiting.end()) {
-        std::erase_if(uma_waiting, [&](const UmaWaiting& w) { return frame - w.last > StaleFrames; });
-        if (uma_waiting.size() >= UmaMaxWaiting) {
-            return false;
-        }
-        auto ready = std::make_shared<std::atomic<bool>>(false);
-        uma_prepare_queue.emplace_back(granule_index, ready);
-        uma_waiting.push_back({granule_index, frame, frame, std::move(ready)});
-        uma_prepare_wake.notify_one();
-        BbStats::granules_put_off.fetch_add(1, std::memory_order_relaxed);
-        return true;
-    }
-    it->last = frame;
-    if (uma_promote_spent_ns >= budget ||
-        (!it->ready->load(std::memory_order_acquire) && frame - it->asked < PrepareFrames)) {
-        return true;
-    }
-    uma_waiting.erase(it);
-    return false;
-}
-
-void BufferCache::UmaNotePromotion(std::chrono::steady_clock::duration took) {
-    const u64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(took).count();
-    BbStats::granules_shared.fetch_add(1, std::memory_order_relaxed);
-    BbStats::granule_share_ns.fetch_add(ns, std::memory_order_relaxed);
-    if (UmaPromoteBudgetNs() == 0) {
-        return;
-    }
-    std::scoped_lock lk{uma_promote_mutex};
-    uma_promote_spent_ns += ns;
-    uma_prepare_queue.emplace_back(~u64{0}, nullptr); // the memory it took is made again
-    uma_prepare_wake.notify_one();
-}
-
-void BufferCache::UmaPreparerLoop(std::stop_token stop) {
-#if defined(__linux__)
-    pthread_setname_np(pthread_self(), "BbUmaPrepare");
-#endif
-    const u64 granule = BbGuestMemory::UmaGranuleBytes();
-    while (true) {
-        std::pair<u64, std::shared_ptr<std::atomic<bool>>> work;
-        {
-            std::unique_lock lk{uma_promote_mutex};
-            if (!uma_prepare_wake.wait(lk, stop, [&] { return !uma_prepare_queue.empty(); })) {
-                return; // asked to stop, nothing left
-            }
-            if (stop.stop_requested()) {
-                return;
-            }
-            work = std::move(uma_prepare_queue.front());
-            uma_prepare_queue.pop_front();
-        }
-        if (work.second) {
-            BbGuestMemory::UmaPrefault(work.first * granule, granule);
-        }
-        BbGuestMemory::UmaPrepareSpares(2);
-        if (work.second) {
-            work.second->store(true, std::memory_order_release);
-        }
-    }
 }
 
 bool BufferCache::UmaUse(const BbGuestMemory::Chunk* chunk, VAddr granule_va) {
@@ -5672,12 +5424,9 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
                                   repack_wait, repack_sema] {
         std::vector<vk::SparseBufferMemoryBindInfo> buffer_binds;
         buffer_binds.reserve(binds->size());
-        u64 ranges = 0, bound_bytes = 0;
+        u64 ranges = 0;
         for (const auto& arena_binds : *binds) {
             ranges += arena_binds.binds.size();
-            for (const auto& bind : arena_binds.binds) { // Great-One: for the hitch line
-                bound_bytes += bind.size;
-            }
             buffer_binds.emplace_back(vk::SparseBufferMemoryBindInfo{
                 .buffer = arena_binds.arena->Handle(),
                 .bindCount = static_cast<u32>(arena_binds.binds.size()),
@@ -5717,8 +5466,6 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
                                    .count();
         arena_bind_calls.fetch_add(1, std::memory_order_relaxed);
         arena_bind_ranges.fetch_add(ranges, std::memory_order_relaxed);
-        BbStats::bind_ranges.fetch_add(ranges, std::memory_order_relaxed);
-        BbStats::bind_blocks.fetch_add(bound_bytes >> 14, std::memory_order_relaxed);
         arena_bind_signaled.store(signal_tick, std::memory_order_relaxed);
         if (bind_ms >= 50.0) {
             std::printf("Guest memory: vkQueueBindSparse of %llu ranges took %.0f ms in the driver\n",

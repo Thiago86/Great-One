@@ -28,7 +28,6 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "bbport_gpu_floor.h"
 #include "video_core/buffer_cache/buffer.h"
-#include "video_core/renderer_vulkan/vk_gpu_time.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "bbport_threads.h"
 
@@ -1882,9 +1881,6 @@ void Scheduler::SubmitAsync(SubmitInfo& info) {
     if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) {
         profiler->Mark(0x5B317ull, [] { return std::string{"(between submissions: GPU idle)"}; });
     }
-    if (auto* meter = GpuTime::Get(this)) {
-        meter->End(signal_value); // Great-One
-    }
     resume_rendering = false;
     // Every segment's command buffer is ended by its recording thread (the pool is its own);
     // MaybeSplit ended the earlier ones. A direct segment is this thread's.
@@ -1956,9 +1952,6 @@ void Scheduler::SubmitAsync(SubmitInfo& info) {
     KickRecording(true);
     AllocateWorkerCommandBuffers();
     CarryResume(false);
-    if (auto* meter = GpuTime::Get(this)) {
-        meter->Begin(); // Great-One: the next submission's first command
-    }
     PopPendingOperations();
 }
 

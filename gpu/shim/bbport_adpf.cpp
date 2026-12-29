@@ -11,7 +11,6 @@
 #include "bbport_adpf.h"
 #include "bbport_clock_cap.h"
 #include "bbport_gpu_floor.h"
-#include "bbport_hitch.h"
 #include "bbport_pace.h"
 #include "core/emulator_settings.h"
 
@@ -494,10 +493,8 @@ void FrameSubmitted() {
 
 extern "C" void bbgpu_adpf_register_main(void) {
     BbAdpf::RegisterMainThread();
-    BbHitch::MainThread(); // Great-One
 }
 
 extern "C" void bbgpu_adpf_thread_named(const char* name) {
     BbAdpf::NoteThreadName(name);
-    BbHitch::ThreadNamed(name); // Great-One
 }
